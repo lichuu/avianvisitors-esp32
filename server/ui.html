@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avian Visitors frame</title>
+<style>
+  :root { --paper: #efece0; --ink: #1a1a1c; --soft: #6d6a5e; --line: #d3cfbf; --card: #f7f5ec;
+          --red: #a53c38; --green: #3a6e48; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink);
+         font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px;
+         display: grid; grid-template-columns: minmax(240px, 380px) 1fr; gap: 40px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  header { grid-column: 1 / -1; }
+  header p { margin: 0; font: italic 15px Georgia, serif; color: var(--red); letter-spacing: .08em; }
+  h1 { margin: 0; font: 700 30px Georgia, serif; letter-spacing: .08em; text-transform: uppercase; }
+  .preview { position: sticky; top: 20px; align-self: start; }
+  .preview img { display: block; width: 100%; aspect-ratio: 3 / 4; background: var(--card);
+                 border: 10px solid #fff; outline: 1px solid var(--line); }
+  .status { margin: 14px 0; color: var(--soft); font-size: 14px; }
+  .status b { color: var(--ink); font-weight: 600; }
+  .error { color: var(--red); }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 0 0 8px; padding: 18px 0 10px; }
+  legend { padding: 0 10px 0 0; font: 700 13px Georgia, serif; letter-spacing: .12em;
+           text-transform: uppercase; }
+  label { display: block; margin: 0 0 14px; }
+  label > span { display: block; font-weight: 600; margin-bottom: 4px; }
+  small { display: block; color: var(--soft); margin-top: 3px; }
+  input[type=text], input[type=number], input[type=url], select {
+    width: 100%; max-width: 420px; padding: 8px 10px; font: inherit; color: inherit;
+    background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+  input[type=number] { max-width: 120px; }
+  input[type=range] { width: 100%; max-width: 300px; vertical-align: middle; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; }
+  .choice { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+  .choice span { font-weight: 400; margin: 0; }
+  .for { margin: 10px 0 0 24px; }
+  [hidden] { display: none !important; }
+  button { font: inherit; padding: 9px 18px; border-radius: 4px; cursor: pointer;
+           border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+  button.quiet { background: transparent; color: var(--ink); }
+  button:disabled { opacity: .5; cursor: default; }
+  .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  #saved { color: var(--green); }
+</style>
+
+<main>
+  <header><p>Avian Visitors</p><h1>Frame settings</h1></header>
+
+  <section class="preview">
+    <img id="preview" alt="The image the frame will draw">
+    <div class="status" id="status">Loading…</div>
+    <button class="quiet" id="check" type="button">Check for birds now</button>
+  </section>
+
+  <form id="form">
+    <fieldset>
+      <legend>Birds</legend>
+      <label class="choice"><input type="radio" name="source" value="zip"><span>BirdWeather stations near a postal code</span></label>
+      <div class="for" data-for="zip">
+        <div class="row">
+          <label><span>ZIP / postal code</span><input type="text" name="zip" style="max-width:160px"></label>
+          <label><span>Country</span><input type="text" name="bw_country" maxlength="2" style="max-width:70px"></label>
+        </div>
+      </div>
+      <label class="choice"><input type="radio" name="source" value="station"><span>One BirdWeather station</span></label>
+      <div class="for" data-for="station">
+        <label><span>Station ID</span><input type="text" name="bw_station_id" inputmode="numeric" style="max-width:160px">
+          <small>The number at the end of the station's page on app.birdweather.com.</small></label>
+      </div>
+      <label class="choice"><input type="radio" name="source" value="mirror"><span>My own AvianVisitors station</span></label>
+      <div class="for" data-for="mirror">
+        <label><span>Station address</span><input type="url" name="base_url" placeholder="http://birdnet.local"></label>
+        <label><span>Hours shown</span><input type="number" name="hours" min="1" max="168"></label>
+      </div>
+      <label class="choice"><input type="radio" name="source" value="image"><span>A published frame image</span></label>
+      <div class="for" data-for="image">
+        <label><span>Image URL</span><input type="url" name="image_url" placeholder="https://…/frame.png?k=…"></label>
+      </div>
+      <div class="for" data-for="zip station" style="margin-left:0">
+        <label><span>Days of detections</span><input type="number" name="bw_days" min="1" max="30"></label>
+      </div>
+    </fieldset>
+
+    <fieldset data-for="zip station mirror">
+      <legend>Look</legend>
+      <div class="row">
+        <label><span>Small title</span><input type="text" name="shoot_title"></label>
+        <label><span>Headline</span><input type="text" name="shoot_subtitle"></label>
+      </div>
+      <label class="choice"><input type="checkbox" name="bird_names"><span>Show bird names</span></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Panel</legend>
+      <label><span>Ink saturation <output data-of="saturation"></output></span>
+        <input type="range" name="saturation" min="0" max="1" step="0.05"></label>
+      <label><span>Mat opening <output data-of="opening"></output></span>
+        <input type="range" name="opening" min="0.3" max="1" step="0.01">
+        <small>0.71 fits an A5 mat; raise toward 0.98 for a bare panel.</small></label>
+      <label><span>Collage size <output data-of="collage_frac"></output></span>
+        <input type="range" name="collage_frac" min="0.4" max="1" step="0.02">
+        <small>How much of the opening's width the birds fill.</small></label>
+      <label><span>Orientation</span>
+        <select name="rotate"><option value="90">Normal</option><option value="270">Upside down</option></select></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Refresh</legend>
+      <label><span>Frame wakes every</span>
+        <select name="poll_seconds">
+          <option value="300">5 minutes</option><option value="900">15 minutes</option>
+          <option value="1800">30 minutes</option><option value="3600">1 hour</option>
+          <option value="10800">3 hours</option><option value="21600">6 hours</option>
+        </select>
+        <small>It only redraws when the birds change. Longer is kinder to a battery. Takes effect at its next wake.</small></label>
+      <div class="row">
+        <label><span>Quiet from (hour)</span><input type="number" name="quiet_start" min="0" max="23"></label>
+        <label><span>until (hour)</span><input type="number" name="quiet_end" min="0" max="23"></label>
+      </div>
+      <small style="margin:-8px 0 14px">No redraws during quiet hours. Equal values turn it off. Server time is <b id="clock">…</b>.</small>
+      <label><span>Redraw at least every (hours)</span><input type="number" name="heal_hours" min="1" max="168"></label>
+    </fieldset>
+
+    <div class="actions">
+      <button type="submit" id="save">Save</button>
+      <span id="saved" hidden>Saved. Rendering…</span>
+      <span class="error" id="formError"></span>
+    </div>
+
+    <fieldset style="margin-top:36px">
+      <legend>Firmware</legend>
+      <div class="status" id="fw">…</div>
+      <label><span>Upload a build</span><input type="file" id="fwFile" accept=".bin">
+        <small>firmware/.pio/build/xiao_ee02/firmware.bin. The frame installs it at its next wake.</small></label>
+      <div class="actions"><button class="quiet" type="button" id="fwSend" disabled>Upload</button><span id="fwMsg"></span></div>
+    </fieldset>
+  </form>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const form = $('#form');
+const NUMERIC = ['bw_days', 'hours', 'saturation', 'opening', 'collage_frac', 'rotate', 'poll_seconds',
+                 'quiet_start', 'quiet_end', 'heal_hours'];
+let shownSig = null;
+
+function showSource() {
+  const source = form.source.value;
+  for (const el of document.querySelectorAll('[data-for]'))
+    el.hidden = !el.dataset.for.split(' ').includes(source);
+}
+function showRanges() {
+  for (const out of document.querySelectorAll('output[data-of]'))
+    out.textContent = Number(form[out.dataset.of].value).toFixed(2);
+}
+function fill(values) {
+  for (const [name, value] of Object.entries(values)) {
+    const field = form.elements[name];
+    if (!field) continue;
+    if (field.type === 'checkbox') field.checked = !!value;
+    else field.value = value ?? '';
+  }
+  showSource(); showRanges();
+}
+function read() {
+  const values = {source: form.source.value, bird_names: form.bird_names.checked};
+  for (const field of form.querySelectorAll('input[type=text], input[type=url], input[type=number], input[type=range], select'))
+    values[field.name] = NUMERIC.includes(field.name) ? Number(field.value) : field.value;
+  return values;
+}
+const ago = s => s < 90 ? `${Math.max(0, Math.round(s))}s ago` : s < 5400 ? `${Math.round(s / 60)} min ago`
+  : `${Math.round(s / 3600)} h ago`;
+
+async function refresh() {
+  let s;
+  try { s = await (await fetch('/status')).json(); } catch { return; }
+  const parts = [];
+  if (s.checking) parts.push('Rendering…');
+  if (s.frame) {
+    parts.push(`<b>${s.frame.species ?? '?'} species</b>, rendered ${ago(s.now - s.frame.rendered_at)}`);
+    if (s.frame.sig !== shownSig) { shownSig = s.frame.sig; $('#preview').src = '/frame.png?' + shownSig; }
+  }
+  if (s.error) parts.push(`<span class="error">${s.error.replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;')}</span>`);
+  if (s.seen) parts.push(`Frame checked in ${ago(s.now - s.seen.at)}` +
+    (s.frame && s.seen.sig !== s.frame.sig ? '; it has not fetched this image yet' : ''));
+  else parts.push('The frame has not checked in since this server started');
+  $('#status').innerHTML = parts.join('<br>');
+  $('#clock').textContent = s.server_time;
+  $('#check').disabled = s.checking;
+  if (!s.checking) $('#saved').hidden = true;
+  const running = s.seen && s.seen.firmware;
+  $('#fw').innerHTML = (running ? `Frame runs <b>${running.slice(0, 8)}</b>. ` : '') +
+    (s.firmware ? (s.firmware === running ? 'Up to date.' : `Build <b>${s.firmware.slice(0, 8)}</b> is waiting for the frame's next wake.`)
+                : 'No build uploaded; the frame keeps what it has.');
+}
+
+form.addEventListener('change', () => { showSource(); showRanges(); });
+form.addEventListener('input', showRanges);
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  $('#formError').textContent = '';
+  const r = await fetch('/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                        body: JSON.stringify(read())});
+  const body = await r.json();
+  if (!r.ok) { $('#formError').textContent = body.error; return; }
+  fill(body);
+  $('#saved').hidden = false;
+  setTimeout(refresh, 400);
+});
+$('#check').addEventListener('click', async () => {
+  await fetch('/api/check', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+  setTimeout(refresh, 400);
+});
+$('#fwFile').addEventListener('change', () => { $('#fwSend').disabled = !$('#fwFile').files.length; });
+$('#fwSend').addEventListener('click', async () => {
+  const r = await fetch('/api/firmware', {method: 'POST', headers: {'Content-Type': 'application/octet-stream'},
+                                          body: $('#fwFile').files[0]});
+  const body = await r.json();
+  $('#fwMsg').textContent = r.ok ? 'Uploaded.' : body.error;
+  $('#fwMsg').className = r.ok ? '' : 'error';
+  refresh();
+});
+
+fetch('/api/config').then(r => r.json()).then(fill);
+refresh();
+setInterval(refresh, 3000);
+</script>
+</html>

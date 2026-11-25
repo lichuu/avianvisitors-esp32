@@ -1,0 +1,18 @@
+services:
+  birdframe:
+    build: .
+    restart: unless-stopped
+    network_mode: bridge      # one published port; no per-project network needed
+    ports:
+      - "8099:8099"
+    environment:
+      TZ: America/Los_Angeles   # quiet hours are in this zone
+      # CHECK_SECONDS: 600      # how often this host looks for new birds
+    volumes:
+      - birdframe-config:/config   # config.toml, edited from the web UI
+      - birdframe-data:/data
+    shm_size: 1gb
+
+volumes:
+  birdframe-config:
+  birdframe-data:
