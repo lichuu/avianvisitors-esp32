@@ -12,32 +12,69 @@
   let broken = $state<Record<number, boolean>>({})
   let drawn = $state<Record<number, boolean>>({})
 
-  const audio = new Audio()
-  audio.preload = "auto"
-  audio.addEventListener("timeupdate", () => (progress = audio.duration ? audio.currentTime / audio.duration : 0))
-  audio.addEventListener("ended", () => (playing = null))
-  audio.addEventListener("error", () => {
-    if (playing !== null) broken[playing] = true
-    playing = null
-  })
-  $effect(() => () => audio.pause())
+  // Some stations upload clips recorded very quietly (peaks near -66 dB), so
+  // a clip is played from its samples with the gain that brings it to a
+  // normal level, instead of through an <audio> element as it arrived.
+  let context: AudioContext | null = null
+  let source: AudioBufferSourceNode | null = null
+  let frame = 0
 
-  function toggle(item: Recording) {
-    if (playing === item.id) {
-      audio.pause()
-      playing = null
+  function gainFor(buffer: AudioBuffer) {
+    const samples = buffer.getChannelData(0)
+    let peak = 0
+    for (let i = 0; i < samples.length; i++) {
+      const level = Math.abs(samples[i])
+      if (level > peak) peak = level
+    }
+    return peak > 0 ? Math.min(4000, Math.max(1, 0.7 / peak)) : 1
+  }
+
+  function stop() {
+    cancelAnimationFrame(frame)
+    if (source) {
+      source.onended = null
+      source.stop()
+      source = null
+    }
+    playing = null
+  }
+  $effect(() => () => {
+    stop()
+    context?.close()
+  })
+
+  async function toggle(item: Recording) {
+    if (playing === item.id) return stop()
+    stop()
+    // Created inside the click, which is what lets a browser start sound.
+    context ??= new AudioContext()
+    await context.resume()
+    playing = item.id
+    progress = 0
+    let buffer: AudioBuffer
+    try {
+      buffer = await decode(recordingUrl(item.file))
+    } catch {
+      broken[item.id] = true
+      if (playing === item.id) playing = null
       return
     }
-    const url = recordingUrl(item.file)
-    if (!audio.src.endsWith(url)) {
-      audio.src = url
-      progress = 0
+    if (playing !== item.id) return
+    const volume = context.createGain()
+    volume.gain.value = gainFor(buffer)
+    volume.connect(context.destination)
+    source = context.createBufferSource()
+    source.buffer = buffer
+    source.connect(volume)
+    source.onended = () => stop()
+    const began = context.currentTime
+    source.start()
+    const tick = () => {
+      if (!context || playing !== item.id) return
+      progress = Math.min(1, (context.currentTime - began) / buffer.duration)
+      frame = requestAnimationFrame(tick)
     }
-    playing = item.id
-    audio.play().catch(() => {
-      broken[item.id] = true
-      playing = null
-    })
+    tick()
   }
 
   // Draw once the row is on screen, so a long list doesn't fetch every clip.
