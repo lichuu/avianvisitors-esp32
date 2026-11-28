@@ -3,12 +3,12 @@
 
   hardware/build_backing.py        # writes backing.sc, backing-*.3mf, backing.step
   hardware/build_backing.py --test # writes backing-test-corner.3mf: one corner, to
-                                   # try the fit, a spring bar and a press-tab cheaply
+                                   # try the fit and a press-tab cheaply
 
-The cover replaces the frame's MDF back as the outermost layer: it sits on the
-back of an A4 FLYJOE oak frame (the one upstream's BirdPicBacking fits), holds
-the panel stack flat through four printed spring bars, and carries the driver
-board, the battery and a USB-C socket. Every dimension is a number in this
+The cover is a lid over the back of an A4 FLYJOE oak frame (the one upstream's
+BirdPicBacking fits). The frame's own MDF back and clips keep holding the
+panel stack; the lid sits on the wood behind it and carries the driver board,
+the battery and a USB-C socket. Every dimension is a number in this
 file; change one and run it again.
 
 Axes: X across the frame and Y up it, seen from the front; Z = 0 is the ledge
@@ -42,7 +42,6 @@ PANEL_UP = (REBATE_H - PANEL_H) / 2 - 0.5
 COVER_W, COVER_H, COVER_D = 231.0, 317.6, 10.0
 WALL = 3.0                           # back wall
 CORNER_R, CHAMFER = 12.0, 2.0
-PRELOAD = 0.5                        # how far the spring bars press past the MDF
 SEAM_Y = 32.0                        # where the two printed halves meet
 
 # --- the driver board (Seeed's EE02 KiCad file) ----------------------------------
@@ -68,7 +67,6 @@ Z_FRAME_BACK = -REBATE_D
 Z_COVER_BACK = Z_FRAME_BACK - COVER_D
 Z_FLOOR = Z_COVER_BACK + WALL
 Z_MDF_BACK = -(FRONT_T + PANEL_T + MDF_T)
-Z_BAR_TOP = Z_MDF_BACK - 0.3
 PANEL_Y0 = -PANEL_H / 2 + PANEL_UP
 # The board lies across the frame, ribbon socket edge down, its socket under the ribbon's tail.
 TAIL_X = -PANEL_W / 2 + FPC_X + FPC_TAIL / 2
@@ -131,22 +129,10 @@ step("solid.fillet", name="Round corners", body=B, radius=CORNER_R, tangent_chai
 step("solid.chamfer", name="Back edge chamfer", body=B, distance=CHAMFER, edges=[[0, -COVER_H / 2, Z_COVER_BACK]])
 box("Cavity", -REBATE_W / 2 + 2, -REBATE_H / 2 + 2, Z_FLOOR, REBATE_W / 2 - 2, REBATE_H / 2 - 2, Z_FRAME_BACK + 1, B, "cut")
 
-# Spring bars: near each corner a thin bridge between two posts, with a bump
-# that presses the MDF. Printed back-down they need no support. The posts also
-# centre the cover in the recess.
-for sx in (1, -1):
-    x0 = REBATE_W / 2 - 6.5 if sx > 0 else -REBATE_W / 2 + 0.5
-    for sy in (1, -1):
-        for y in (95, 135):
-            box("Spring post", x0, sy * y - 3, Z_FLOOR, x0 + 6, sy * y + 3, Z_BAR_TOP, B)
-        ya = 92 if sy > 0 else -138
-        box("Spring bar", x0, ya, Z_BAR_TOP - 1, x0 + 6, ya + 46, Z_BAR_TOP, B)
-        box("Spring bump", x0, sy * 115 - 2.5, Z_BAR_TOP, x0 + 6, sy * 115 + 2.5, Z_MDF_BACK + PRELOAD, B)
-# End stops keep the cover from sliding up or down in the recess.
-for x in (-96, 76):
-    for sy in (1, -1):
-        y0 = REBATE_H / 2 - 4.5 if sy > 0 else -REBATE_H / 2 + 0.5
-        box("End stop", x, y0, Z_FLOOR, x + 20, y0 + 4, Z_FRAME_BACK + 3, B)
+# Nothing on the cover reaches into the recess. The frame's own MDF back, with
+# its six swivel clips, holds the plexiglass, mat and panel; the clips and the
+# sawtooth hangers are riveted to that MDF and stand a few millimetres above
+# it, so the cover has to stay clear of the whole recess.
 
 # Driver board: a standoff with a peg under each of its four mounting holes.
 for across, along in BOARD_HOLES:
@@ -197,8 +183,8 @@ for sx in (1, -1):
 step("appearance.assign", bodies=[B], color="#3b3f46")
 TEST = "--test" in sys.argv
 if TEST:
-    # The bottom corner on the driver board's side: a spring bar, an end stop,
-    # a rim screw hole, the reset press-tab and the switch window.
+    # The bottom corner on the driver board's side: the rim, a rim screw hole,
+    # the reset press-tab and the switch window.
     box("Test corner", -COVER_W / 2 - 1, -COVER_H / 2 - 1, Z_COVER_BACK - 1, -36, -46, 1, B, "intersect")
     step("file.export_3mf", path="backing-test-corner.3mf", bodies=[B], quality="fine")
 else:

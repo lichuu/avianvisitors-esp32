@@ -131,8 +131,8 @@ needs a USB flash to recover.
 
 `hardware/build_backing.py` builds the back cover with
 [SolidCraft](https://github.com/tangency-labs/solidcraft): a cover for the A4
-FLYJOE oak frame upstream's backing fits, with spring bars that hold the panel
-stack, pegs for the driver board, a battery pocket, a seat for a USB-C panel
+FLYJOE oak frame upstream's backing fits. The frame's own MDF back and clips
+keep holding the panel stack; the lid has pegs for the driver board, a battery pocket, a seat for a USB-C panel
 socket, and press-tabs over the board's side-push buttons. Every dimension is
 a number at the top of the script; it writes `backing.sc`, two `.3mf` halves
 and `backing.step`. Print in PETG, back face down, no supports. The values
