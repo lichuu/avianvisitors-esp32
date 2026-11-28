@@ -2,6 +2,8 @@
 """Build the printed back cover for the frame with SolidCraft.
 
   hardware/build_backing.py        # writes backing.sc, backing-*.3mf, backing.step
+  hardware/build_backing.py --latch-test   # backing-latch-test.3mf: a strip of rim with
+                                           # three latches, to find the groove's depth
   hardware/build_backing.py --test # writes backing-test-corner.3mf: one corner, to
                                    # try the fit and a press-tab cheaply
 
@@ -43,6 +45,10 @@ COVER_W, COVER_H, COVER_D = 231.0, 317.6, 10.0
 WALL = 3.0                           # back wall
 CORNER_R, CHAMFER = 12.0, 2.0
 SEAM_Y = 32.0                        # where the two printed halves meet
+# Snap latches into the groove round the inside of the recess.
+LATCH_DEPTH = None                   # groove centre below the wood's back surface; None until the latch test says
+LATCH_AT = (-95.0, 95.0)             # along each long side; keep clear of the MDF's clip tips
+LATCH_T, LATCH_BARB, LATCH_GAP = 1.4, 1.2, 0.3   # leg thickness, barb reach, leg-to-wall clearance
 
 # --- the driver board (Seeed's EE02 KiCad file) ----------------------------------
 BOARD_L, BOARD_W, BOARD_T = 80.0, 41.23, 1.6
@@ -134,6 +140,42 @@ box("Cavity", -REBATE_W / 2 + 2, -REBATE_H / 2 + 2, Z_FLOOR, REBATE_W / 2 - 2, R
 # sawtooth hangers are riveted to that MDF and stand a few millimetres above
 # it, so the cover has to stay clear of the whole recess.
 
+# Latches: the frame has a groove all round the inside of its recess (the MDF's
+# clip tips sit in it). A latch is a thin leg standing up from the lid's floor
+# against the recess wall, with a barb that snaps into that groove. The rim is
+# cut away around the leg so it can flex over its whole length.
+def latch(side, y, depth):
+    """side: +1 or -1 (which long side); y: along that side; depth: how far the
+    groove's centre is below the back surface of the wood."""
+    wall = side * REBATE_W / 2
+    def xs(a, b):  # distances inward from the wall, as an ordered x range
+        return sorted((wall - side * a, wall - side * b))
+    zb = Z_FRAME_BACK + depth
+    x0, x1 = xs(-0.5, 4.0)
+    box("Latch relief", x0, y - 5, Z_FLOOR, x1, y + 5, Z_FRAME_BACK + 1, B, "cut")
+    x0, x1 = xs(LATCH_GAP, LATCH_GAP + LATCH_T)
+    box("Latch leg", x0, y - 4, Z_FLOOR, x1, y + 4, zb + LATCH_BARB, B)
+    x0, x1 = xs(LATCH_GAP - LATCH_BARB, LATCH_GAP)
+    box("Latch barb", x0, y - 4, zb - LATCH_BARB, x1, y + 4, zb + LATCH_BARB, B)
+    tip = wall - side * (LATCH_GAP - LATCH_BARB)
+    for z in (zb + LATCH_BARB, zb - LATCH_BARB):  # 45 degrees both ways: prints without support, and can be pulled back out
+        step("solid.chamfer", name="Latch barb slope", body=B, distance=LATCH_BARB - 0.01, tangent_chain=False, edges=[[tip, y, z]])
+
+
+LATCH_TEST = "--latch-test" in sys.argv
+if LATCH_TEST:
+    # Three latches, 4, 5 and 6 mm deep, to find the groove without calipers.
+    for y, depth in ((-40, 4.0), (0, 5.0), (40, 6.0)):
+        latch(1, y, depth)
+    # One, two and three dimples in the back mark which is which.
+    for i, y in enumerate((-40, 0, 40)):
+        for k in range(i + 1):
+            cylinder("Latch marker", 100, y - 4 + 4 * k, Z_COVER_BACK - 1, Z_COVER_BACK + 0.8, 2.4, B, "cut")
+elif LATCH_DEPTH is not None:
+    for side in (1, -1):
+        for y in LATCH_AT:
+            latch(side, y, LATCH_DEPTH)
+
 # Driver board: a standoff with a peg under each of its four mounting holes.
 for across, along in BOARD_HOLES:
     x, y = BOARD_X1 - along, BOARD_Y1 - across
@@ -182,7 +224,10 @@ for sx in (1, -1):
 
 step("appearance.assign", bodies=[B], color="#3b3f46")
 TEST = "--test" in sys.argv
-if TEST:
+if LATCH_TEST:
+    box("Latch test strip", 90, -62, Z_COVER_BACK - 1, COVER_W / 2 + 1, 62, 1, B, "intersect")
+    step("file.export_3mf", path="backing-latch-test.3mf", bodies=[B], quality="fine")
+elif TEST:
     # The bottom corner on the driver board's side: the rim, a rim screw hole,
     # the reset press-tab and the switch window.
     box("Test corner", -COVER_W / 2 - 1, -COVER_H / 2 - 1, Z_COVER_BACK - 1, -36, -46, 1, B, "intersect")
@@ -195,7 +240,7 @@ else:
     step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
     step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
 
-name = "backing-test" if TEST else "backing"
+name = "backing-test" if TEST or LATCH_TEST else "backing"
 script = os.path.join(HERE, name + ".script.json")
 with open(script, "w") as f:
     json.dump({"commands": steps}, f, indent=1)
