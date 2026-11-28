@@ -3,7 +3,7 @@
 
   hardware/build_backing.py        # writes backing.sc, backing-*.3mf, backing.step
   hardware/build_backing.py --latch-test   # backing-latch-test.3mf: a strip of rim with
-                                           # three latches, to find the groove's depth
+                                           # three latches, to check the snap into the groove
   hardware/build_backing.py --test # writes backing-test-corner.3mf: one corner, to
                                    # try the fit and a press-tab cheaply
 
@@ -28,6 +28,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # --- the frame (measured) ---------------------------------------------------
 REBATE_W, REBATE_H = 215.9, 298.45   # recess the stack sits in (tape measure)
 REBATE_D = 10.5                      # ledge to the back of the wood (calipers)
+FRAME_T = 15.0                       # front face to the back of the wood
+# A groove runs all round the recess wall; the MDF's clip tips sit in it.
+# Measured from the front face with the frame face down, and its depth into the wood.
+GROOVE_START, GROOVE_END, GROOVE_DEPTH = 9.3, 12.3, 3.0
 WOOD = 11.0                          # wood outside the recess: looks only
 FRONT_T = 1.6                        # plexiglass and mat together (1.5 to 1.75)
 MDF_T = 3.6                          # the frame's own back (calipers); its clips stand 2.6 mm above it
@@ -46,9 +50,10 @@ WALL = 3.0                           # back wall
 CORNER_R, CHAMFER = 12.0, 2.0
 SEAM_Y = 32.0                        # where the two printed halves meet
 # Snap latches into the groove round the inside of the recess.
-LATCH_DEPTH = None                   # groove centre below the wood's back surface; None until the latch test says
-LATCH_AT = (-95.0, 95.0)             # along each long side; keep clear of the MDF's clip tips
-LATCH_T, LATCH_BARB, LATCH_GAP = 1.4, 1.2, 0.3   # leg thickness, barb reach, leg-to-wall clearance
+# Only the part of the groove above the MDF is free: the leg cannot pass the
+# MDF's edge. The barb is centred in that part and sized to fit it.
+LATCH_AT = (-57.0, 0.0, 57.0)        # along each long side; between the MDF's clips whichever way round it goes in
+LATCH_T, LATCH_GAP = 1.4, 0.3        # leg thickness, leg-to-wall clearance
 
 # --- the driver board (Seeed's EE02 KiCad file) ----------------------------------
 BOARD_L, BOARD_W, BOARD_T = 80.0, 41.23, 1.6
@@ -81,6 +86,12 @@ BOARD_X0 = BOARD_X1 - BOARD_L
 BOARD_Y0 = PANEL_Y0 + 21.4                   # where the folded ribbon reaches, with slack
 BOARD_Y1 = BOARD_Y0 + BOARD_W                # the edge with the buttons
 BATT_X0, BATT_Y0 = -BATT_L / 2, BOARD_Y1 + 29.9
+# The groove, as depths below the back of the wood, and what the stack leaves of it.
+GROOVE_NEAR, GROOVE_FAR = FRAME_T - GROOVE_END, FRAME_T - GROOVE_START
+MDF_BELOW_BACK = REBATE_D + Z_MDF_BACK
+LATCH_FAR = min(GROOVE_FAR, MDF_BELOW_BACK) - 0.2     # the barb's deep end, kept off the MDF
+LATCH_BARB = min(1.2, (LATCH_FAR - GROOVE_NEAR) / 2)  # reach = half its height, for 45-degree faces
+LATCH_DEPTH = LATCH_FAR - LATCH_BARB                  # the barb's centre
 
 steps = []
 
@@ -113,6 +124,9 @@ def reference(name, x0, y0, z0, x1, y1, z1, colour, opacity=1.0):
 reference("Frame", -REBATE_W / 2 - WOOD, -REBATE_H / 2 - WOOD, Z_FRAME_BACK,
           REBATE_W / 2 + WOOD, REBATE_H / 2 + WOOD, 0, "#c4a070")
 box("Recess", -REBATE_W / 2, -REBATE_H / 2, Z_FRAME_BACK - 1, REBATE_W / 2, REBATE_H / 2, 1, "Frame", "cut")
+lip = FRAME_T - REBATE_D
+box("Groove", -REBATE_W / 2 - GROOVE_DEPTH, -REBATE_H / 2 - GROOVE_DEPTH, -(GROOVE_END - lip),
+    REBATE_W / 2 + GROOVE_DEPTH, REBATE_H / 2 + GROOVE_DEPTH, -(GROOVE_START - lip), "Frame", "cut")
 reference("Plexiglass and mat", -REBATE_W / 2 + 0.5, -REBATE_H / 2 + 0.5, -FRONT_T,
           REBATE_W / 2 - 0.5, REBATE_H / 2 - 0.5, 0, "#cfe2ec", 0.25)
 reference("Panel", -PANEL_W / 2, PANEL_Y0, -FRONT_T - PANEL_T, PANEL_W / 2, PANEL_Y0 + PANEL_H, -FRONT_T, "#8a8a88")
@@ -164,14 +178,14 @@ def latch(side, y, depth):
 
 LATCH_TEST = "--latch-test" in sys.argv
 if LATCH_TEST:
-    # Three latches, 4, 5 and 6 mm deep, to find the groove without calipers.
-    for y, depth in ((-40, 4.0), (0, 5.0), (40, 6.0)):
+    # Three latches a quarter of a millimetre apart around the computed depth.
+    for y, depth in ((-40, LATCH_DEPTH - 0.25), (0, LATCH_DEPTH), (40, LATCH_DEPTH + 0.25)):
         latch(1, y, depth)
     # One, two and three dimples in the back mark which is which.
     for i, y in enumerate((-40, 0, 40)):
         for k in range(i + 1):
             cylinder("Latch marker", 100, y - 4 + 4 * k, Z_COVER_BACK - 1, Z_COVER_BACK + 0.8, 2.4, B, "cut")
-elif LATCH_DEPTH is not None:
+else:
     for side in (1, -1):
         for y in LATCH_AT:
             latch(side, y, LATCH_DEPTH)
