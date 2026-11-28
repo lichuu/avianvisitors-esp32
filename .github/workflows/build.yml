@@ -1,0 +1,39 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  firmware:
+    name: Firmware and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-esp32-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+          restore-keys: |
+            pio-esp32-${{ runner.os }}-
+      - name: Build both firmware variants
+        working-directory: firmware
+        run: |
+          cp include/config.example.h include/config.h
+          uvx --from 'platformio>=6.1,<7' platformio run -e standalone -e hosted
+      - name: Build the renderer for the PC
+        run: >
+          g++ -O2 -std=c++17 -Wall -Ifirmware/lib/collage
+          tools/render_host.cpp firmware/lib/collage/collage.cpp -o render_host
+      - name: Panel packing tests
+        working-directory: server
+        run: uv run --with 'Pillow>=10,<12' python -m unittest test_panel

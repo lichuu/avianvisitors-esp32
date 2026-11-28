@@ -8,17 +8,77 @@ glass as the original).
 ![preview](preview.png)
 
 Upstream's frame Pi renders the collage in headless Chromium and drives the
-panel. An ESP32 cannot run a browser, so the two jobs are split:
+panel. An ESP32 cannot run a browser, so there are two builds of this frame:
 
-- `server/` is a container that runs upstream's `frame/` code unmodified, from
-  upstream's `config.toml`, and serves the result as panel-ready pixels. Every
-  upstream source works: BirdWeather by ZIP or station, your own station
-  (`base_url`), or a published frame image (`image_url`).
-- `firmware/` is the ESP32 half of upstream's `display.py`: wake, ask whether
-  the birds changed, redraw only if they did or a heal is due and it is not
-  quiet hours, then deep sleep. A failed fetch or push keeps the last image.
+| | Standalone | Hosted |
+|---|---|---|
+| Needs | Wi-Fi only | Wi-Fi and the render host in `server/` |
+| Collage | Composed on the board from an asset pack in flash, with upstream's sizing and packing rules | Upstream's own code in a container; pixel-identical to upstream |
+| Bird source | BirdWeather, by postal code or station | Anything upstream supports, including your own station |
+| Setup | A page the frame serves on its own Wi-Fi network | The host's web page; Wi-Fi in `config.h` |
+| Updates | Signed, over Wi-Fi from this repo's Pages site | Over Wi-Fi from the host |
 
-## Render host
+Both keep upstream's refresh rules: redraw only when the birds change or a
+daily heal is due, never in quiet hours, and keep the last picture through any
+failure.
+
+## Standalone
+
+Build the asset pack once (it needs the render image for upstream's frontend
+and Chromium), then flash the firmware and the pack:
+
+```bash
+docker build -t avian-birdframe server
+docker run --rm --shm-size 1g -v "$PWD/tools:/tools:ro" -v "$PWD/firmware:/out" \
+    avian-birdframe python /tools/build_pack.py /out/assets.bin
+
+cd firmware
+uvx platformio run -e standalone -t upload
+uvx platformio run -e standalone -t uploadassets
+```
+
+`build_pack.py --title/--subtitle` change the title; `--no-flight` halves the
+pack. It needs the 16 MB flash of the XIAO ESP32-S3 Plus.
+
+On first power-up the panel shows instructions and the frame becomes a Wi-Fi
+network called **Avian Frame**. Join it from a phone, pick the home network,
+enter a postal code, and save. Pressing reset twice within three seconds
+brings the setup page back.
+
+The pack holds all 666 of upstream's illustrations at 320 px, their packing
+silhouettes, and every name label as upstream's frontend draws it, captured at
+three sizes. `tools/render_host.cpp` runs the board's renderer on a PC:
+
+```bash
+g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/collage/collage.cpp -o render_host
+./render_host firmware/assets.bin frame.bin "Cyanocitta cristata=40" "Poecile atricapillus=25"
+```
+
+### Releases and updates over Wi-Fi
+
+Tagging `vX.Y.Z` runs the release workflow: it builds the asset pack and the
+firmware, signs an update manifest, attaches everything to a GitHub release,
+and redeploys the Pages site. The site has two jobs:
+
+- a web installer: plug a frame in, click install, and Chrome or Edge writes
+  the firmware and artwork in one go;
+- `ota/`, the feed frames poll. Once a day a frame fetches `manifest.json`,
+  checks its signature against the key in `firmware/include/update_config.h`,
+  and installs whatever is newer. An unreachable site changes nothing.
+
+`tools/publish.py init --url https://USER.github.io/REPO/ota` creates the
+signing key in `~/.config/avian-frame/` and writes `update_config.h`; the
+workflow needs the same key as the `UPDATE_SIGNING_KEY` secret. Back the key
+up: without it, frames in the field can only be updated over USB. Delete
+`update_config.h` for a frame that never checks.
+
+There is room for one asset pack, so an artwork update replaces it in place; a
+frame interrupted mid-download keeps its picture and fetches the pack again at
+its next wake.
+
+## Hosted
+
+### Render host
 
 ```bash
 cd server
@@ -34,16 +94,13 @@ Upstream lays the collage out for an A5 mat. This host defaults to a bare
 panel instead (`opening = 0.95`, collage at 90% of its width, shot at 3x);
 the Panel sliders bring the mat back.
 
-## Firmware
+### Firmware
 
 ```bash
 cd firmware
 cp include/config.example.h include/config.h   # Wi-Fi and the host URL
-uvx platformio run -t upload                   # first flash, over USB
+uvx platformio run -e hosted -t upload         # first flash, over USB
 ```
-
-The board sleeps between polls, so its USB port is usually gone: hold BOOT
-while plugging it in to flash over USB again.
 
 ### Updates over Wi-Fi
 
@@ -58,7 +115,13 @@ build when it next wakes: within one poll interval, or at once if you press
 its reset button. Each build is tried once; a build that cannot join Wi-Fi
 needs a USB flash to recover.
 
-## Protocol
+## Flashing
+
+Either build sleeps between polls, so its USB port is usually gone: hold BOOT
+while plugging it in to flash again. Switching builds is just flashing the
+other one; saved settings survive.
+
+## Hosted protocol
 
 `GET /meta?fw=<running md5>` returns `key=value` lines: `sig` (upstream's
 change signature, extended with the look settings), `crc` and `size` of the
@@ -70,4 +133,6 @@ the high nibble. `GET /firmware.bin` returns the published build.
 ## License
 
 AvianVisitors and its artwork are CC-BY-NC-SA-4.0; the container fetches them
-at build time. The panel init sequence follows Seeed_GFX's T133A01 driver.
+at build time, and the asset pack is derived from that artwork, so the same
+terms apply to it. The panel init sequence follows Seeed_GFX's T133A01
+driver. `stb_image.h` is public domain.

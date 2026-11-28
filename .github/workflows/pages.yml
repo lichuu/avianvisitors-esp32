@@ -1,0 +1,46 @@
+name: pages
+
+# Deploys the GitHub Pages site: the web installer, and under ota/ the signed
+# feed that frames poll. Both come from the latest GitHub release, so a
+# site-only change redeploys without cutting a new release.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site-src/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  deploy:
+    name: Deploy Pages site
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble site from the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/ota site/flash
+          cp site-src/index.html site/
+          TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          echo "Bundling release ${TAG}"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D site/ota \
+            -p 'firmware-*.bin' -p 'assets-*.bin' -p 'manifest.json' -p 'manifest.sig'
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D site/flash \
+            -p 'factory.bin' -p 'install.json'
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

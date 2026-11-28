@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Avian Visitors frame: installer</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    :root { --paper: #efece0; --ink: #1a1a1c; --soft: #6d6a5e; --line: #d3cfbf; --card: #f7f5ec; --red: #a53c38; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 680px; margin: 0 auto; padding: 40px 20px 64px; }
+    p.pre { margin: 0; font: italic 16px Georgia, serif; color: var(--red); letter-spacing: .08em; }
+    h1 { margin: 0 0 6px; font: 700 30px Georgia, serif; letter-spacing: .08em; text-transform: uppercase; }
+    .lede { margin: 0 0 28px; color: var(--soft); }
+    .badge { margin-left: 8px; font: 600 13px system-ui, sans-serif; letter-spacing: 0; text-transform: none;
+             color: var(--soft); vertical-align: 4px; }
+    section { border-top: 1px solid var(--line); padding: 22px 0 6px; }
+    h2 { margin: 0 0 10px; font: 700 13px Georgia, serif; letter-spacing: .12em; text-transform: uppercase; }
+    ol, ul { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    code { font: 14px ui-monospace, Menlo, monospace; background: var(--card); border: 1px solid var(--line);
+           border-radius: 4px; padding: 1px 5px; }
+    button.flash { font: inherit; padding: 12px 22px; border: 0; border-radius: 4px; cursor: pointer;
+                   background: var(--ink); color: var(--paper); }
+    .hint { color: var(--red); }
+    a { color: var(--red); }
+    footer { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="pre">Avian Visitors</p>
+    <h1>Frame installer <span class="badge" id="version" hidden></span></h1>
+    <p class="lede">Firmware and artwork for the e-ink bird frame: a Seeed XIAO ESP32-S3 Plus on the
+      ePaper Display Board EE02 with the 13.3&Prime; Spectra 6 panel.</p>
+
+    <section>
+      <h2>Install</h2>
+      <ol>
+        <li>Plug the frame into this computer with a USB-C data cable.</li>
+        <li>Click the button and choose the frame's serial port. Installing takes a few minutes: it
+          writes the firmware and all of the bird artwork.</li>
+      </ol>
+      <esp-web-install-button manifest="flash/install.json">
+        <button class="flash" slot="activate">Connect &amp; install</button>
+        <span class="hint" slot="unsupported">Web installing needs Chrome or Edge on a desktop computer.</span>
+        <span class="hint" slot="not-allowed">Web installing only works over HTTPS.</span>
+      </esp-web-install-button>
+    </section>
+
+    <section>
+      <h2>Then set it up</h2>
+      <ol>
+        <li>The panel shows instructions and the frame starts a Wi-Fi network called
+          <code>Avian Frame</code>. Join it from a phone.</li>
+        <li>A setup page opens (or visit <code>http://192.168.4.1</code>). Choose your Wi-Fi and enter
+          your postal code.</li>
+        <li>The frame draws the birds being heard near you, and redraws when they change.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Notes</h2>
+      <ul>
+        <li>If no serial port shows up, hold the board's <code>BOOT</code> button while plugging in USB.</li>
+        <li>To change Wi-Fi or location later, press the reset button twice within three seconds.</li>
+        <li>Frames update themselves from this site about once a day. Updates are signed; a frame
+          installs only what this project's key signed.</li>
+        <li>It needs the 16&nbsp;MB flash of the XIAO ESP32-S3 <em>Plus</em>.</li>
+      </ul>
+    </section>
+
+    <footer>
+      A port of <a href="https://github.com/Twarner491/AvianVisitors">AvianVisitors</a>.
+      The bird illustrations are from that project, CC BY-NC-SA 4.0; bird data from
+      <a href="https://www.birdweather.com/">BirdWeather</a>.
+      <a href="https://github.com/lichuu/avianvisitors">Source on GitHub</a>.
+    </footer>
+  </main>
+  <script>
+    fetch('ota/manifest.json', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((m) => {
+        const el = document.getElementById('version');
+        el.textContent = 'v' + m.version;
+        el.hidden = false;
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>
