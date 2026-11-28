@@ -37,13 +37,3 @@ jobs:
       - name: Panel packing tests
         working-directory: server
         run: uv run --with 'Pillow>=10,<12' python -m unittest test_panel
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Website checks
-        working-directory: server/site
-        run: |
-          npm ci --legacy-peer-deps
-          npm run check
-          npm test
-          npm run build

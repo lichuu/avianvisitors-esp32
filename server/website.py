@@ -1,11 +1,11 @@
-"""The website: a JSON API over BirdWeather detections, and the files of the
-frontend in site/.
+"""The website: upstream's frontend, unmodified, with its API answered here.
 
-There is no BirdNET-Pi here, so this module keeps its own SQLite table of
-detections, filled from BirdWeather's public API for the station or ZIP area
-the frame draws. Everything it serves is read-only. The frontend reuses
-upstream's artwork, silhouette masks and stamp designs straight from the
-pinned checkout.
+Upstream's site is a static frontend plus PHP endpoints that query a
+BirdNET-Pi's detections. There is no BirdNET-Pi here, so this module keeps
+its own SQLite table of detections, filled from BirdWeather's public API for
+the station or ZIP area the frame draws, and returns the same JSON those
+endpoints do. Everything it serves is read-only, and nothing under upstream's
+admin menu is implemented.
 """
 from __future__ import annotations
 
@@ -24,10 +24,9 @@ from datetime import datetime, timedelta, timezone
 import birdweather  # upstream frame/birdweather.py; app.py puts it on the path
 
 ROOT = os.environ.get("AVIAN_ROOT", "/opt/AvianVisitors")
-UPSTREAM = os.path.join(ROOT, "avian", "frontend")     # masks, stamps, fonts
+FRONTEND = os.path.join(ROOT, "avian", "frontend")
 ASSETS = os.path.join(ROOT, "avian", "assets")
 ART = os.path.join(ASSETS, "illustrations")
-SITE = os.environ.get("SITE_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "site", "dist"))
 DB = os.path.join(os.environ.get("BIRDFRAME_DATA", "/data"), "site.db")
 MEDIA = "https://media.birdweather.com/"
 
@@ -40,8 +39,12 @@ PAGE = 500
 BIRDS = 'classifications: ["avian"], '   # BirdWeather also hears frogs and engines
 OVERLAP = timedelta(hours=3)   # stations upload late; re-read this far back
 MAX_MEDIA = 12_000_000
-WINDOWS = (1, 12, 24, 168, 0)  # hours; 0 is everything kept
-ART_WIDTHS = (320, 640)
+QUIET_PEAK = 0.25        # clips peaking below this are boosted
+MAX_GAIN = 4000
+ACTIONS = frozenset("_" + name for name in (
+    "stats", "lifelist", "recent", "species", "timeseries", "firstseen", "calendar", "rhythm", "hourly"))
+# The site has no station owner signed in, so the admin menu has nothing to show.
+HIDE_ADMIN = b"<style>#menuShell{display:none!important}</style></head>"
 STAMP = "%Y-%m-%d %H:%M:%S"
 
 SCHEMA = """
@@ -74,15 +77,48 @@ def slug(sci):
     return re.sub(r"[^a-z0-9]+", "-", sci.lower()).strip("-")
 
 
-def brief(text, limit=520):
-    """The opening sentences of a Wikipedia summary, cut at a sentence end."""
-    text = re.sub(r"\s+", " ", re.sub(r"(?<=[a-z\])]\.)(?=[A-Z])", " ", text)).strip()
-    kept = ""
-    for sentence in re.split(r"(?<=[.!?]) (?=[A-Z])", text):
-        if kept and len(kept) + len(sentence) > limit:
+APPEARANCE = re.compile(r"\b(plumage|colou?r\w*|crest\w*|bill|beak|wings?|tail|breast|underparts|"
+                        r"streak\w*|strip\w+|patch\w*|markings?|crown|throat|feathers?)\b", re.I)
+
+
+def field_guide(summary, url):
+    """A Wikipedia summary laid out as upstream's postcard expects: an opening
+    paragraph, a second one, and one sentence on what the bird looks like."""
+    text = re.sub(r"\s+", " ", re.sub(r"(?<=[a-z\])]\.)(?=[A-Z])", " ", summary)).strip()
+    sentences = re.split(r"(?<=[.!?]) (?=[A-Z])", text) if text else []
+    marks = next((s for s in sentences[2:] if APPEARANCE.search(s) and len(s) < 260), None)
+    rest = [s for s in sentences if s is not marks]
+    first, second, room = rest[:2], [], 330
+    for sentence in rest[2:]:
+        if len(sentence) > room:
             break
-        kept = f"{kept} {sentence}".strip()
-    return kept
+        second.append(sentence)
+        room -= len(sentence)
+    wikipedia = url if url.startswith("https://en.wikipedia.org/wiki/") else None
+    return {
+        "extract": text, "paragraphs": [" ".join(p) for p in (first, second) if p], "distinctive": marks,
+        "thumbnail": None, "title": wikipedia and wikipedia.rsplit("/", 1)[1].replace("_", " "),
+        "source": wikipedia and {"name": "Wikipedia", "url": wikipedia, "license": "CC BY-SA 4.0"},
+    }
+
+
+def audible(kind, body):
+    """Some stations upload clips recorded very quietly (peaks near -66 dB),
+    which play as silence. Scale a clip so its peak sits at a normal level."""
+    try:
+        import io
+
+        import numpy
+        import soundfile
+        samples, rate = soundfile.read(io.BytesIO(body), dtype="float32", always_2d=True)
+        peak = float(numpy.abs(samples).max()) if samples.size else 0.0
+        if not 0 < peak < QUIET_PEAK:
+            return kind, body
+        out = io.BytesIO()
+        soundfile.write(out, samples * min(MAX_GAIN, 0.7 / peak), rate, format="FLAC", subtype="PCM_16")
+        return "audio/flac", out.getvalue()
+    except Exception:
+        return kind, body  # an unreadable clip is still better relayed as it came
 
 
 def area(cfg):
@@ -214,7 +250,11 @@ class Site:
                 self.log("site:", self.status)
             self.wake.wait(seconds)
 
-    # ---- the API ----------------------------------------------------------------
+    # ---- upstream's API, answered from our table ---------------------------------
+    #
+    # The frontend is upstream's, unmodified, so these return the JSON its PHP
+    # endpoints return (avian/api/birdnet-api.php and wiki.php), from the same
+    # queries written for this table.
 
     def _now(self, db):
         """The station's wall clock: the zone of its latest detection."""
@@ -230,131 +270,212 @@ class Site:
                 self._art = set()
         return self._art
 
-    def _bird(self, row):
-        base = slug(row["sci"])
-        return dict(row, art=base in self.art(), flight=base + "-2" in self.art(), slug=base)
-
     def api(self, name, query):
-        """One read-only endpoint. Returns a JSON-able object, or None for 404."""
-        handler = {"birds": self.birds, "summary": self.summary, "lifelist": self.lifelist,
-                   "bird": self.bird}.get(name)
-        if handler is None:
-            return None
+        """One read-only endpoint. Returns (status, JSON-able body), or None for 404."""
         db = self._db()
         try:
-            return handler(db, query)
+            if name == "wiki.php":
+                return 200, self._wiki(db, query.get("sci", [""])[0])
+            if name != "birdnet-api.php":
+                return None
+            action = getattr(self, "_" + query.get("action", ["stats"])[0], None)
+            if action is None or action.__name__ not in ACTIONS:
+                return 404, {"error": "unknown action"}
+            now = self._now(db)
+            today, day = now.strftime("%Y-%m-%d"), query.get("date", [None])[0]
+            if day is not None and (not re.fullmatch(r"\d{4}-\d\d-\d\d", day) or day > today):
+                return 400, {"error": "bad date"}
+            day = day or today
+            when = {"date": day, "today": today, "is_today": day == today, "now": now,
+                    "anchor": now.strftime(STAMP) if day == today else day + " 23:59:59"}
+            body = action(db, query, when)
+            if "error" in body:
+                return 400, body
+            return 200, dict(body, educator_scope=None, as_of=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         finally:
             db.close()
 
-    def birds(self, db, query):
-        """Who was heard in a window, loudest first: what the collage draws."""
+    @staticmethod
+    def _number(query, name, default, low, high):
         try:
-            hours = int(query.get("hours", ["24"])[0])
+            return max(low, min(high, int(query.get(name, [default])[0])))
         except ValueError:
-            hours = 24
-        hours = hours if hours in WINDOWS else 24
-        now = self._now(db)
-        since = (now - timedelta(hours=hours)).strftime(STAMP) if hours else ""
-        rows = db.execute(
-            "SELECT sci, com, COUNT(*) AS n, MAX(confidence) AS best, MAX(day||' '||time) AS last "
-            "FROM detections WHERE day||' '||time > ? AND day||' '||time <= ? "
-            "GROUP BY sci ORDER BY n DESC, sci", (since, now.strftime(STAMP))).fetchall()
-        return {"name": self.name, "hours": hours, "now": now.strftime(STAMP),
-                "detections": sum(r["n"] for r in rows), "species": [self._bird(r) for r in rows]}
+            return default
 
-    def summary(self, db, query):
-        now = self._now(db)
-        through, today = now.strftime(STAMP), now.strftime("%Y-%m-%d")
+    @staticmethod
+    def _since(anchor, hours):
+        if hours >= 1000000:
+            return ""
+        return (datetime.strptime(anchor, STAMP) - timedelta(hours=hours)).strftime(STAMP)
 
-        def count(since):
-            row = db.execute("SELECT COUNT(*) AS detections, COUNT(DISTINCT sci) AS species FROM detections "
-                             "WHERE day||' '||time > ? AND day||' '||time <= ?", (since, through)).fetchone()
-            return dict(row)
+    def _stats(self, db, query, when):
+        anchor = when["anchor"]
 
-        def back(**span):
-            return (now - timedelta(**span)).strftime(STAMP)
+        def tally(since, until=anchor):
+            return db.execute("SELECT COUNT(*) AS detections, COUNT(DISTINCT sci) AS species FROM detections "
+                              "WHERE day||' '||time > ? AND day||' '||time <= ?", (since, until)).fetchone()
 
-        month = (now - timedelta(days=29)).strftime("%Y-%m-%d")
-        week = (now - timedelta(days=7)).strftime("%Y-%m-%d")
-        by_hour = [0] * 24
-        for row in db.execute("SELECT CAST(substr(time, 1, 2) AS INT) AS hour, COUNT(*) AS n FROM detections "
-                              "WHERE day = ? GROUP BY hour", (today,)):
-            by_hour[row["hour"]] = row["n"]
-        usual = [0.0] * 24
-        for row in db.execute("SELECT CAST(substr(time, 1, 2) AS INT) AS hour, COUNT(*) AS n, "
-                              "COUNT(DISTINCT day) AS days FROM detections WHERE day >= ? AND day < ? "
-                              "GROUP BY hour", (week, today)):
-            usual[row["hour"]] = round(row["n"] / 7, 2)
+        day = db.execute("SELECT COUNT(*) AS detections, COUNT(DISTINCT sci) AS species FROM detections "
+                         "WHERE day = ?", (when["date"],)).fetchone()
+        total, week = tally(""), tally(self._since(anchor, 168))
         return {
-            "name": self.name, "now": through,
-            "hour": count(back(hours=1)), "day": count(back(hours=24)), "week": count(back(days=7)),
-            "all": count(""),
-            "since": db.execute("SELECT MIN(day) FROM detections").fetchone()[0],
-            "daily": [dict(r) for r in db.execute(
-                "SELECT day, COUNT(*) AS detections, COUNT(DISTINCT sci) AS species FROM detections "
-                "WHERE day >= ? AND day <= ? GROUP BY day ORDER BY day", (month, today))],
-            "today_by_hour": by_hour, "usual_by_hour": usual, "this_hour": now.hour,
-            "newest": [self._bird(r) for r in db.execute(
-                "SELECT sci, com, MIN(day||' '||time) AS first, COUNT(*) AS n FROM detections "
-                "GROUP BY sci ORDER BY first DESC LIMIT 6")],
+            "totals": dict(total), "today": dict(day),
+            "last_hour": {"detections": tally(self._since(anchor, 1))["detections"]},
+            "week": dict(week),
+            "started": db.execute("SELECT MIN(day) FROM detections WHERE day||' '||time <= ?", (anchor,)).fetchone()[0],
+            "date": when["date"], "station_date": when["today"], "is_today": when["is_today"], "anchor": anchor,
         }
 
-    def lifelist(self, db, query):
-        rows = db.execute(
-            "SELECT sci, com, MIN(day||' '||time) AS first, MAX(day||' '||time) AS last, COUNT(*) AS n, "
-            "MAX(confidence) AS best FROM detections GROUP BY sci ORDER BY first, sci").fetchall()
-        return {"name": self.name, "now": self._now(db).strftime(STAMP),
-                "species": [dict(self._bird(r), number=i + 1) for i, r in enumerate(rows)]}
+    def _lifelist(self, db, query, when):
+        return {"species": [dict(r) for r in db.execute(
+            "SELECT sci, com, MIN(day||' '||time) AS first_seen, MAX(day||' '||time) AS last_seen, COUNT(*) AS n, "
+            "MAX(confidence) AS best_conf FROM detections GROUP BY sci ORDER BY first_seen")]}
 
-    def bird(self, db, query):
+    def _recent(self, db, query, when):
+        hours = self._number(query, "hours", 24, 1, 1000000)
+        anchor, start = when["anchor"], self._since(when["anchor"], hours)
+        rows = [dict(r) for r in db.execute(
+            "SELECT sci, com, COUNT(*) AS n, MAX(confidence) AS best_conf, MAX(day||' '||time) AS last_seen "
+            "FROM detections WHERE day||' '||time > ? AND day||' '||time <= ? "
+            "GROUP BY sci ORDER BY last_seen DESC", (start, anchor))]
+        for row in rows:
+            best = db.execute(
+                "SELECT id, file, day, time FROM detections WHERE sci = ? AND day||' '||time > ? "
+                "AND day||' '||time <= ? ORDER BY confidence DESC LIMIT 1", (row["sci"], start, anchor)).fetchone()
+            row.update(top_file=best["file"] or None, detection_id=best["id"], top_at=f"{best['day']} {best['time']}")
+        return {"hours": hours, "date": when["date"], "station_date": when["today"], "is_today": when["is_today"],
+                "anchor": anchor, "reset_at_midnight": False, "midnight_clamped": False,
+                "window_start": start or None, "species": rows, "site_name": self.name}
+
+    def _species(self, db, query, when):
         sci = query.get("sci", [""])[0]
-        row = db.execute(
-            "SELECT sci, com, MIN(day||' '||time) AS first, MAX(day||' '||time) AS last, COUNT(*) AS n, "
-            "MAX(confidence) AS best FROM detections WHERE sci = ?", (sci,)).fetchone()
-        if not row or not row["n"]:
-            return None
-        by_hour = [0] * 24
-        for hit in db.execute("SELECT CAST(substr(time, 1, 2) AS INT) AS hour, COUNT(*) AS n FROM detections "
-                              "WHERE sci = ? GROUP BY hour", (sci,)):
-            by_hour[hit["hour"]] = hit["n"]
-        number = db.execute(
-            "SELECT COUNT(*) FROM (SELECT MIN(day||' '||time) AS first FROM detections GROUP BY sci) "
-            "WHERE first <= ?", (row["first"],)).fetchone()[0]
-        return dict(self._bird(row), number=number, now=self._now(db).strftime(STAMP), by_hour=by_hour,
-                    about=self._about(db, sci),
-                    recordings=[dict(r) for r in db.execute(
-                        "SELECT id, day, MIN(time) AS time, MAX(confidence) AS confidence, file "
-                        "FROM detections WHERE sci = ? AND file != '' GROUP BY file "
-                        "ORDER BY day DESC, time DESC LIMIT 60", (sci,))])
+        if not sci:
+            return {"error": "sci= required"}
+        limit, offset = self._number(query, "limit", 500, 1, 1000), self._number(query, "offset", 0, 0, 10**9)
+        found = [dict(r) for r in db.execute(
+            "SELECT id AS detection_id, day AS d, time AS t, file, confidence AS conf FROM detections "
+            "WHERE sci = ? ORDER BY day DESC, time DESC LIMIT ? OFFSET ?", (sci, limit, offset))]
+        summary = db.execute(
+            "SELECT com, COUNT(*) AS total, MIN(day||' '||time) AS first_seen, MAX(day||' '||time) AS last_seen, "
+            "MAX(confidence) AS best_conf FROM detections WHERE sci = ?", (sci,)).fetchone()
+        return {"sci": sci, "summary": dict(summary), "detections": found,
+                "page": {"limit": limit, "offset": offset, "returned": len(found)}}
 
-    def _about(self, db, sci):
-        """BirdWeather's Wikipedia summary for a species, kept for a month."""
+    def _timeseries(self, db, query, when):
+        days, today = self._number(query, "days", 30, 1, 90), when["today"]
+
+        def back(count):
+            return (when["now"] - timedelta(days=count)).strftime("%Y-%m-%d")
+
+        return {
+            "days": days,
+            "daily": [dict(r) for r in db.execute(
+                "SELECT day AS date, COUNT(*) AS detections, COUNT(DISTINCT sci) AS species FROM detections "
+                "WHERE day >= ? AND day <= ? GROUP BY day ORDER BY day", (back(days - 1), today))],
+            "by_hour": [dict(r) for r in db.execute(
+                "SELECT CAST(substr(time, 1, 2) AS INT) AS hour, COUNT(*) AS detections FROM detections "
+                "WHERE day >= ? AND day <= ? GROUP BY hour ORDER BY hour", (back(30), today))],
+        }
+
+    def _firstseen(self, db, query, when):
+        return {"date": when["date"], "station_date": when["today"], "is_today": when["is_today"],
+                "species": [dict(r) for r in db.execute(
+                    "SELECT sci, com, MIN(day||' '||time) AS first_seen, COUNT(*) AS total FROM detections "
+                    "WHERE day||' '||time <= ? GROUP BY sci ORDER BY first_seen DESC LIMIT ?",
+                    (when["anchor"], self._number(query, "limit", 10, 1, 50)))]}
+
+    def _calendar(self, db, query, when):
+        days = [dict(r) for r in db.execute(
+            "SELECT day AS date, COUNT(*) AS detections, COUNT(DISTINCT sci) AS species FROM detections "
+            "WHERE day <= ? GROUP BY day ORDER BY day", (when["today"],))]
+        return {"station_date": when["today"], "first_date": days[0]["date"] if days else None,
+                "last_date": days[-1]["date"] if days else None, "days": days}
+
+    def _rhythm(self, db, query, when):
+        days, hours = self._number(query, "days", 7, 1, 30), self._number(query, "hours", 24, 1, 1000000)
+        anchor, day = when["anchor"], when["date"]
+        slot = "(CAST(substr(time, 1, 2) AS INT) * 60 + CAST(substr(time, 4, 2) AS INT))"
+        mode = "week" if hours == 168 else "all-day" if hours >= 1000000 else "day"
+        if mode == "week":
+            def week(since, until, name):
+                return [dict(r) for r in db.execute(
+                    f"SELECT {slot} AS slot, ROUND(COUNT(*) * 1.0 / 7, 2) AS {name} FROM detections "
+                    "WHERE day||' '||time > ? AND day||' '||time <= ? GROUP BY slot ORDER BY slot", (since, until))]
+            today = week(self._since(anchor, 168), anchor, "detections")
+            usual = week(self._since(anchor, 336), self._since(anchor, 168), "avg")
+        else:
+            today = [dict(r) for r in db.execute(
+                f"SELECT {slot} AS slot, COUNT(*) AS detections FROM detections WHERE day = ? "
+                "GROUP BY slot ORDER BY slot", (day,))]
+            first = (datetime.strptime(day, "%Y-%m-%d") - timedelta(days=days)).strftime("%Y-%m-%d")
+            usual = [dict(r) for r in db.execute(
+                f"SELECT {slot} AS slot, ROUND(COUNT(*) * 1.0 / {days}, 2) AS avg FROM detections "
+                "WHERE day >= ? AND day < ? GROUP BY slot ORDER BY slot", (first, day))]
+        now = when["now"]
+        now_slot = now.hour * 60 + now.minute if when["is_today"] and mode != "week" else 1439
+        return {"days": days, "hours": hours, "mode": mode, "date": day, "station_date": when["today"],
+                "is_today": when["is_today"], "slots": 1440, "today": today, "avg": usual,
+                "now_slot": now_slot, "now_hour": now_slot // 60,
+                "range_start_slot": max(0, now_slot - 59) if hours <= 1 else max(0, now_slot - 719) if hours <= 12 else 0,
+                "range_end_slot": now_slot if hours <= 12 else 1439}
+
+    def _hourly(self, db, query, when):
+        day = when["date"]
+        species = {}
+        for row in db.execute(
+                "WITH top AS (SELECT sci FROM detections WHERE day = ? GROUP BY sci "
+                "             ORDER BY COUNT(*) DESC, sci LIMIT ?) "
+                "SELECT d.sci, d.com, CAST(substr(d.time, 1, 2) AS INT) AS hour, COUNT(*) AS n "
+                "FROM detections d JOIN top ON top.sci = d.sci WHERE d.day = ? GROUP BY d.sci, hour",
+                (day, self._number(query, "limit", 15, 1, 30), day)):
+            entry = species.setdefault(row["sci"], {"sci": row["sci"], "com": row["com"], "total": 0, "hours": []})
+            entry["hours"].append({"hour": row["hour"], "n": row["n"]})
+            entry["total"] += row["n"]
+        return {"date": day, "station_date": when["today"], "is_today": when["is_today"],
+                "anchor_hour": when["now"].hour if when["is_today"] else 23,
+                "species": sorted(species.values(), key=lambda s: (-s["total"], s["sci"]))}
+
+    def _wiki(self, db, sci):
+        """What wiki.php returns, from BirdWeather's copy of the Wikipedia
+        summary (kept for a month) instead of Wikipedia itself."""
         hit = db.execute("SELECT body, fetched FROM about WHERE sci = ?", (sci,)).fetchone()
         if hit and time.time() - hit["fetched"] < 30 * 86400:
             return json.loads(hit["body"])
         try:
             found = birdweather._graphql(ABOUT, 15, {"sci": sci}, strict=True)["data"].get("species") or {}
         except Exception:
-            return json.loads(hit["body"]) if hit else {}
-        about = {"text": brief(found.get("wikipediaSummary") or ""), "wikipedia": found.get("wikipediaUrl") or "",
-                 "ebird": found.get("ebirdUrl") or ""}
+            return json.loads(hit["body"]) if hit else field_guide("", "")
+        body = field_guide(found.get("wikipediaSummary") or "", found.get("wikipediaUrl") or "")
         with db:
-            db.execute("INSERT OR REPLACE INTO about VALUES(?, ?, ?)", (sci, json.dumps(about), int(time.time())))
-        return about
+            db.execute("INSERT OR REPLACE INTO about VALUES(?, ?, ?)", (sci, json.dumps(body), int(time.time())))
+        return body
+
+    def cutout(self, query):
+        """A bird's illustration, as cutout.php serves it: ?sci= and ?pose=2 for flight."""
+        base = slug(query.get("sci", [""])[0])
+        flight = query.get("pose", ["1"])[0] == "2" and base + "-2" in self.art()
+        if base not in self.art():
+            return None
+        with open(os.path.join(ART, base + ("-2" if flight else "") + ".png"), "rb") as f:
+            return "image/png", f.read()
 
     # ---- recordings and files ------------------------------------------------------
 
     def recording(self, query):
-        """A detection's BirdWeather soundscape, or with ?sci= that species'
-        most confident one. Relayed, so the page can also read the samples
-        and draw a spectrogram. Returns (content_type, bytes) or None."""
+        """What recording.php serves: a detection's clip by ?file=, or with
+        ?sci= that species' clip (the ?detection= given, else its most
+        confident). Relayed from BirdWeather and brought up to a normal level.
+        Returns (content_type, bytes) or None."""
         name = query.get("file", [""])[0]
         sci = query.get("sci", [""])[0]
         if not name and sci:
+            detection = query.get("detection", [""])[0]
             db = self._db()
             try:
-                row = db.execute("SELECT file FROM detections WHERE sci = ? AND file != '' "
-                                 "ORDER BY confidence DESC, day DESC, time DESC LIMIT 1", (sci,)).fetchone()
+                row = db.execute(
+                    "SELECT file FROM detections WHERE sci = ? AND file != '' "
+                    "ORDER BY id = ? DESC, confidence DESC, day DESC, time DESC LIMIT 1",
+                    (sci, int(detection) if detection.isdigit() else -1)).fetchone()
             finally:
                 db.close()
             name = row["file"] if row else ""
@@ -374,8 +495,7 @@ class Site:
             return None
         if len(body) > MAX_MEDIA:
             return None
-        if not kind.startswith("audio/"):
-            kind = mimetypes.guess_type(name)[0] or "audio/flac"
+        kind, body = audible(kind if kind.startswith("audio/") else "audio/flac", body)
         with self.media_lock:
             self.media_cache[name] = (kind, body)
             while len(self.media_cache) > 12:
@@ -383,51 +503,17 @@ class Site:
         return kind, body
 
     @staticmethod
-    def stamp_filters():
-        """The SVG filter definitions upstream's stamp designs refer to; they
-        live in its index.html."""
-        try:
-            with open(os.path.join(UPSTREAM, "index.html"), encoding="utf-8") as f:
-                found = re.search(r'<svg[^>]*id="stampFilters".*?</svg>', f.read(), re.S)
-        except OSError:
-            found = None
-        return ("image/svg+xml", (found.group(0) if found else "<svg></svg>").encode())
-
-    @staticmethod
-    def art_small(name, width):
-        """An illustration scaled down for the collage: the originals are
-        about 400 KB each, and a page shows dozens."""
-        if not re.fullmatch(r"[a-z0-9-]+\.png", name) or width not in ART_WIDTHS:
-            return None
-        source = os.path.join(ART, name)
-        cached = os.path.join(os.path.dirname(DB), "art", f"{width}-{name[:-4]}.webp")
-        try:
-            if not os.path.exists(cached) or os.path.getmtime(cached) < os.path.getmtime(source):
-                from PIL import Image
-                os.makedirs(os.path.dirname(cached), exist_ok=True)
-                with Image.open(source) as image:
-                    image.thumbnail((width, width * 2))
-                    image.save(cached + ".tmp", "WEBP", quality=84, method=4)
-                os.replace(cached + ".tmp", cached)
-            with open(cached, "rb") as f:
-                return "image/webp", f.read()
-        except OSError:
-            return None
-
-    @staticmethod
     def file(path):
-        """A static file: the built frontend, or upstream's artwork and stamp
-        files under their own prefixes. Returns (content_type, bytes) or None."""
-        # Upstream's stamp sheets ask for their textures at both of these.
-        for prefix, base in (("/art/", ART), ("/upstream/", UPSTREAM), ("/avian/assets/", ASSETS),
-                             ("/assets/stamp/", os.path.join(UPSTREAM, "assets", "stamp"))):
-            if path.startswith(prefix):
-                relative = path[len(prefix):]
-                break
-        else:
-            base, relative = SITE, path.lstrip("/") or "index.html"
+        """A file of upstream's frontend, or of its artwork under /avian/assets/.
+        Returns (content_type, bytes) or None."""
+        base, relative = FRONTEND, path.lstrip("/") or "index.html"
+        if relative.startswith("avian/assets/"):
+            base, relative = ASSETS, relative[len("avian/assets/"):]
         full = os.path.realpath(os.path.join(base, relative))
         if not full.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(full):
             return None
         with open(full, "rb") as f:
-            return mimetypes.guess_type(full)[0] or "application/octet-stream", f.read()
+            body = f.read()
+        if base is FRONTEND and relative == "index.html":
+            body = body.replace(b"</head>", HIDE_ADMIN, 1)
+        return mimetypes.guess_type(full)[0] or "application/octet-stream", body

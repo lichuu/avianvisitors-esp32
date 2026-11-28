@@ -11,7 +11,7 @@ it redraws only when the signature changes or a heal is due.
 It listens on two ports. PORT is safe to publish: it is what the frame and
 visitors reach, and nothing on it changes anything.
 
-  GET /            the website (site/), and its API under /api/ (website.py)
+  GET /            upstream's website, its API answered by website.py
   GET /meta        key=value lines the frame polls: signature, checksum, cadence
   GET /frame.bin   960000 bytes of panel pixels (?sig= pins the expected frame)
   GET /frame.png   what the panel will show
@@ -349,24 +349,20 @@ class Handler(BaseHTTPRequestHandler):
     def _site(self, url):
         site = self.frame.site
         query = urllib.parse.parse_qs(url.query)
-        if url.path == "/api/recording":
-            return self._ranged(site.recording(query), [("Cache-Control", "public, max-age=86400")])
-        if url.path == "/api/stamp-filters":
-            return self._ranged(site.stamp_filters(), [("Cache-Control", "public, max-age=3600")])
-        if url.path.startswith("/api/"):
-            body = site.api(url.path[len("/api/"):], query)
-            if body is None:
-                return self._json(404, {"error": "not found"})
-            return self._send(200, "application/json", json.dumps(body).encode(),
+        if url.path.startswith("/avian/api/"):
+            name = url.path[len("/avian/api/"):]
+            if name == "recording.php":
+                return self._ranged(site.recording(query), [("Cache-Control", "public, max-age=86400")])
+            if name == "cutout.php":
+                return self._ranged(site.cutout(query), [("Cache-Control", "public, max-age=604800")])
+            reply = site.api(name, query)
+            if reply is None:
+                return self._json(404, {"error": "not available on this site"})
+            status, body = reply
+            return self._send(status, "application/json; charset=utf-8", json.dumps(body).encode(),
                               [("Cache-Control", "public, max-age=30")])
-        width = query.get("w", [""])[0]
-        if url.path.startswith("/art/") and width.isdigit():
-            found = website.Site.art_small(url.path[len("/art/"):], int(width))
-            return self._ranged(found, [("Cache-Control", "public, max-age=604800")])
         found = website.Site.file(url.path)
-        # Built files carry a hash in their name; the page itself must stay fresh.
-        age = 31536000 if url.path.startswith("/assets/") else 300 if found else 0
-        return self._ranged(found, [("Cache-Control", f"public, max-age={age}")])
+        return self._ranged(found, [("Cache-Control", "public, max-age=300")])
 
     def _ranged(self, found, headers):
         """Send a file, honouring a single byte range (Safari asks for audio that way)."""

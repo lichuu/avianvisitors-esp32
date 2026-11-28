@@ -106,42 +106,32 @@ The container listens on two ports:
 - **8099, the frame and the website.** Everything here is read-only, so it is
   the one to publish (a reverse proxy or tunnel to `HOST:8099`) when the frame
   lives on another network. The frame fetches its picture from it, and a
-  browser gets the website described below.
+  browser gets upstream's website.
 
 The upstream commit is pinned by `AVIAN_REF` in the Dockerfile.
 
 ### Website
 
-`server/site/` is the website: Svelte, with [UI SDK](https://github.com/vercel-labs/ui)
-for the tabs, pickers, tooltips and the bird dialog. It has three pages.
+The website is upstream's frontend, unmodified, from the pinned checkout: the
+collage, stats, atlas of stamps, and a postcard with recordings for each bird.
 
-- **Collage**: the birds heard in the last hour, 12 hours, day, week or ever,
-  each sized by how often it called, packed the way the frame packs them.
-- **Numbers**: calls and birds by period, the day hour by hour against the
-  weekly average, and the newest arrivals.
-- **Stamps**: one postage stamp per species, in the order they first turned up.
-
-Choosing a bird opens its page: both poses, when it is heard, a short
-description, and its recordings with spectrograms.
-
-There is no BirdNET-Pi here, so `server/website.py` keeps its own table of
+Upstream's site reads a BirdNET-Pi's detections through PHP endpoints. There
+is no BirdNET-Pi and no PHP here. `server/website.py` keeps its own table of
 detections, filled from BirdWeather's public API for the station or ZIP area
-the frame draws, and answers the site's `/api/` calls from it. It reads the
-last 7 days at first start, then keeps up every `CHECK_SECONDS`. Detections
-older than `SITE_RETAIN_DAYS` (90) are dropped, except each species' first
-and best, so the album keeps its dates. Recordings are relayed from
-BirdWeather.
+the frame draws, and returns the same JSON those endpoints do
+(`birdnet-api.php`, `wiki.php`, `cutout.php`, `recording.php`).
 
-The illustrations, silhouette masks and stamp designs are upstream's, served
-from the pinned checkout; the collage packer in `site/src/lib/collage.ts` is
-adapted from upstream's. All of that is CC BY-NC-SA 4.0, like this repository.
+- It reads the last 7 days at first start, then keeps up every
+  `CHECK_SECONDS`. Detections older than `SITE_RETAIN_DAYS` (90) are dropped,
+  except each species' first and best, so the life list keeps its dates.
+- Species descriptions come from BirdWeather's copy of the Wikipedia summary.
+- Recordings are relayed from BirdWeather. Some stations upload clips that
+  peak near -66 dB, which play as silence, so quiet clips are scaled up to a
+  normal level on the way through.
+- Upstream's admin menu is hidden and none of its endpoints exist.
 
-```bash
-cd server/site
-npm install --legacy-peer-deps
-npm run dev      # against a running container; AVIAN_SERVER=http://host:8099
-npm test && npm run check
-```
+An earlier rebuild of the site in Svelte with UI SDK is on the `svelte-site`
+branch.
 
 Upstream lays the collage out for an A5 mat. This host defaults to a bare
 panel instead (`opening = 0.95`, collage at 90% of its width, shot at 3x);
