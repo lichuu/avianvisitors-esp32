@@ -8,13 +8,21 @@ the first. It runs upstream's own `frame/` code, unmodified, from the same
 pixels, and serves them over HTTP. The frame keeps upstream's refresh rules:
 it redraws only when the signature changes or a heal is due.
 
-  GET /            settings page
+It listens on two ports. PORT is safe to publish: it is what the frame and
+visitors reach, and nothing on it changes anything.
+
+  GET /            upstream's website, from BirdWeather data (website.py)
   GET /meta        key=value lines the frame polls: signature, checksum, cadence
   GET /frame.bin   960000 bytes of panel pixels (?sig= pins the expected frame)
   GET /frame.png   what the panel will show
-  GET /status      JSON: current frame, last check, last error
   GET /firmware.bin   the build the frame should run, if one was uploaded
+
+ADMIN_PORT is for the owner and should stay on the home network:
+
+  GET /            settings page
+  GET /status      JSON: current frame, last check, last error
   GET/POST /api/config, POST /api/check, POST /api/firmware   the settings page
+  ...and the frame's endpoints above, so the settings page can show the frame
 """
 from __future__ import annotations
 
@@ -22,6 +30,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -39,6 +48,8 @@ import display  # noqa: E402  (upstream frame/display.py)
 import shoot  # noqa: E402  (upstream)
 from bundle_runtime import active_bundle  # noqa: E402  (upstream)
 
+import website  # noqa: E402  (needs upstream's birdweather on the path)
+
 # Upstream shoots at 2x for a collage that fills a small A5 mat opening. A bare
 # panel shows it larger, so shoot at 3x and keep the detail. (4x would widen
 # the title's inner gap past the 60px band mat_and_center splits on.)
@@ -47,6 +58,7 @@ shoot.shoot.__kwdefaults__["dsf"] = 3
 CONFIG = os.environ.get("BIRDFRAME_CONFIG", "/config/config.toml")
 DATA = os.environ.get("BIRDFRAME_DATA", "/data")
 PORT = int(os.environ.get("PORT", "8099"))
+ADMIN_PORT = int(os.environ.get("ADMIN_PORT", "8098"))
 # How often this host looks for new birds, and how often the frame wakes to
 # ask. Upstream's frame does both on one 15-minute timer.
 CHECK_SECONDS = int(os.environ.get("CHECK_SECONDS", "600"))
@@ -135,6 +147,8 @@ class Frame:
         self.firmware_mtime = None
         self.seen = None          # the frame's last poll
         self.error = "no frame rendered yet"
+        self.site = website.Site(log)
+        website.write_site_name(self.cfg["shoot_title"])
         self._restore()
 
     def _restore(self):
@@ -246,11 +260,14 @@ class Frame:
         with self.save_lock:
             settings.write(CONFIG, settings.apply(settings.read(CONFIG), posted))
         self.cfg = load_config()
+        website.write_site_name(self.cfg["shoot_title"])
         self.wake.set()
+        self.site.wake.set()
 
 
 class Handler(BaseHTTPRequestHandler):
     frame: Frame
+    admin = False
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
@@ -260,9 +277,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         for name, value in headers:
             self.send_header(name, value)
-        self.send_header("Content-Type", content_type)
+        if content_type:
+            self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if not any(name.lower() == "cache-control" for name, _ in headers):
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -279,26 +298,26 @@ class Handler(BaseHTTPRequestHandler):
         with frame.lock:
             meta, pixels, png = frame.meta, frame.pixels, frame.png
             firmware = frame.current_firmware()
-        if url.path == "/":
+        if self.admin and url.path == "/":
             with open(UI, "rb") as f:
                 return self._send(200, "text/html; charset=utf-8", f.read())
-        if url.path == "/status":
+        if self.admin and url.path == "/status":
             return self._json(200, {
                 "frame": meta, "checked_at": frame.checked_at, "checking": frame.checking,
                 "error": frame.error, "check_seconds": CHECK_SECONDS,
                 "server_time": datetime.now().astimezone().strftime("%H:%M %Z"),
                 "now": int(time.time()), "seen": frame.seen,
-                "firmware": firmware and firmware[0],
+                "firmware": firmware and firmware[0], "site": frame.site.status,
             })
         if url.path == "/firmware.bin":
             if firmware is None:
                 return self._text(404, "no firmware uploaded\n")
             md5, image = firmware
             return self._send(200, "application/octet-stream", image, [("x-MD5", md5)])
-        if url.path == "/api/config":
+        if self.admin and url.path == "/api/config":
             return self._json(200, settings.form(frame.cfg))
         if url.path not in ("/meta", "/frame.bin", "/frame.png"):
-            return self._text(404, "not found\n")
+            return self._text(404, "not found\n") if self.admin else self._site(url)
         if meta is None:
             return self._text(503, f"{frame.error}\n")
         if url.path == "/frame.png":
@@ -327,8 +346,49 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def _site(self, url):
+        site = self.frame.site
+        if url.path.startswith("/avian/api/"):
+            name = url.path[len("/avian/api/"):]
+            if name == "recording.php":
+                found = site.recording(urllib.parse.parse_qs(url.query).get("file", [""])[0])
+                return self._ranged(found, [("Cache-Control", "public, max-age=86400")])
+            try:
+                reply = site.api(name, url.query, self.client_address[0], self.headers)
+            except OSError as e:
+                return self._json(502, {"error": f"site backend unavailable: {e}"})
+            if reply is None:
+                return self._json(404, {"error": "not available on this site"})
+            status, headers, body = reply
+            return self._send(status, None, body, headers)
+        found = website.Site.page(url.path)
+        return self._ranged(found, [("Cache-Control", "public, max-age=300")])
+
+    def _ranged(self, found, headers):
+        """Send a file, honouring a single byte range (Safari asks for audio that way)."""
+        if found is None:
+            return self._text(404, "not found\n")
+        kind, body = found
+        if kind.startswith(("text/", "application/javascript", "application/json")):
+            kind += "; charset=utf-8"
+        match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        if not match or not any(match.groups()):
+            return self._send(200, kind, body, headers + [("Accept-Ranges", "bytes")])
+        first, last = match.groups()
+        if first == "":
+            start, end = max(0, len(body) - int(last)), len(body) - 1
+        else:
+            start, end = int(first), min(int(last or len(body) - 1), len(body) - 1)
+        if start > end:
+            return self._send(416, kind, b"", [("Content-Range", f"bytes */{len(body)}")])
+        self._send(206, kind, body[start:end + 1], headers + [
+            ("Accept-Ranges", "bytes"), ("Content-Range", f"bytes {start}-{end}/{len(body)}")])
+
     def do_POST(self):
         frame = self.frame
+        if not self.admin:
+            self.close_connection = True
+            return self._json(405, {"error": "read-only"})
         # Browsers cannot send JSON cross-site without a preflight this server
         # never answers, so another page cannot change the settings.
         self.close_connection = True  # an early error leaves the body unread
@@ -365,7 +425,10 @@ def main():
     frame = Frame()
     Handler.frame = frame
     threading.Thread(target=frame.loop, daemon=True).start()
-    log(f"serving on :{PORT}; checking every {CHECK_SECONDS}s")
+    threading.Thread(target=frame.site.loop, args=(load_config, CHECK_SECONDS), daemon=True).start()
+    admin = type("AdminHandler", (Handler,), {"admin": True})
+    threading.Thread(target=ThreadingHTTPServer(("", ADMIN_PORT), admin).serve_forever, daemon=True).start()
+    log(f"site and frame on :{PORT}, settings on :{ADMIN_PORT}; checking every {CHECK_SECONDS}s")
     ThreadingHTTPServer(("", PORT), Handler).serve_forever()
 
 

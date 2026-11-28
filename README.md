@@ -97,10 +97,31 @@ cd server
 docker compose up -d --build
 ```
 
-Open `http://HOST:8099/` and pick where the birds come from. The page edits
-upstream's `config.toml` (kept in the `birdframe-config` volume), shows what
-the panel will draw, and re-renders on save. It has no login, so keep it on
-your LAN. The upstream commit is pinned by `AVIAN_REF` in the Dockerfile.
+The container listens on two ports:
+
+- **8098, settings.** Open `http://HOST:8098/` and pick where the birds come
+  from. The page edits upstream's `config.toml` (kept in the
+  `birdframe-config` volume), shows what the panel will draw, and re-renders
+  on save. It has no login, so keep this port on your LAN.
+- **8099, the frame and the website.** Everything here is read-only, so it is
+  the one to publish (a reverse proxy or tunnel to `HOST:8099`) when the frame
+  lives on another network. The frame fetches its picture from it, and a
+  browser gets upstream's website: the collage, stats, atlas, species pages
+  and recordings.
+
+The upstream commit is pinned by `AVIAN_REF` in the Dockerfile.
+
+### Website
+
+Upstream's site reads a BirdNET-Pi's detections database. There is no
+BirdNET-Pi here, so `server/website.py` keeps a database of the same shape,
+filled from BirdWeather's public detections for the station or ZIP area the
+frame draws, and runs upstream's frontend and PHP endpoints against it
+unmodified. It reads the last 7 days at first start, then keeps up every
+`CHECK_SECONDS`. Detections older than `SITE_RETAIN_DAYS` (90) are dropped,
+except each species' first and best, so the life list keeps its dates.
+Recordings are relayed from BirdWeather. Upstream's admin menu is hidden and
+none of its endpoints are served.
 
 Upstream lays the collage out for an A5 mat. This host defaults to a bare
 panel instead (`opening = 0.95`, collage at 90% of its width, shot at 3x);
@@ -117,7 +138,7 @@ uvx platformio run -e hosted -t upload         # first flash, over USB
 ### Updates over Wi-Fi
 
 ```bash
-uvx platformio run -e ota -t upload --upload-port http://HOST:8099
+uvx platformio run -e ota -t upload --upload-port http://HOST:8098
 ```
 
 This publishes the build to the host (the settings page's Firmware section

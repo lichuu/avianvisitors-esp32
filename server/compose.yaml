@@ -4,15 +4,19 @@ services:
     restart: unless-stopped
     network_mode: bridge      # one published port; no per-project network needed
     ports:
-      - "8099:8099"
+      - "8099:8099"   # the frame and the website; safe to publish
+      - "8098:8098"   # settings; keep this one on your network
     environment:
       TZ: America/Los_Angeles   # quiet hours are in this zone
       # CHECK_SECONDS: 600      # how often this host looks for new birds
+      # SITE_RETAIN_DAYS: 90     # how long the website keeps detections
     volumes:
       - birdframe-config:/config   # config.toml, edited from the web UI
       - birdframe-data:/data
+      - birdframe-site:/opt/AvianVisitors/scripts   # the website's detections
     shm_size: 1gb
 
 volumes:
   birdframe-config:
   birdframe-data:
+  birdframe-site:
