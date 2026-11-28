@@ -16,3 +16,6 @@ struct Sighting {
 // first. Returns false if a lookup failed; true with no birds means nothing
 // drawable was heard.
 bool fetchBirds(const Settings &settings, const uint8_t *pack, std::vector<Sighting> &birds);
+
+// The two-letter US state of the postal code last looked up, or "".
+String postalState();

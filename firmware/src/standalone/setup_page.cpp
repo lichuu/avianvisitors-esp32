@@ -23,7 +23,7 @@ h1{margin:0 0 20px;font:700 26px Georgia,serif;letter-spacing:.08em;text-transfo
 h2{margin:26px 0 10px;padding-top:16px;border-top:1px solid #d3cfbf;font:700 13px Georgia,serif;letter-spacing:.12em;text-transform:uppercase}
 label{display:block;margin:0 0 14px;font-weight:600}
 input[type=text],input[type=password],input[type=number],select{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px;font:inherit;background:#fff;border:1px solid #d3cfbf;border-radius:4px}
-label.c{font-weight:400}small{display:block;font-weight:400;color:#6d6a5e;margin-top:3px}
+label.c{font-weight:400}details{margin:6px 0 14px}summary{cursor:pointer;color:#6d6a5e;margin-bottom:14px}small{display:block;font-weight:400;color:#6d6a5e;margin-top:3px}
 .row{display:flex;gap:14px}.row label{flex:1}
 button{width:100%;margin-top:12px;padding:13px;font:inherit;border:0;border-radius:4px;background:#1a1a1c;color:#efece0}
 </style>)";
@@ -46,6 +46,7 @@ String escapeHtml(const String &text) {
 }
 
 bool knownTimezone(const String &posix) {
+  if (posix == "auto") return true;
   for (const Zone &zone : ZONES) {
     if (posix == zone.posix) return true;
   }
@@ -91,13 +92,14 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
     html += option(String(minutes), text, minutes == s.pollMinutes);
   }
   html += "</select><small>The picture only redraws when the birds change. Longer is kinder to a battery.</small></label>"
-          "<label>Time zone<select name=timezone>";
+          "<details><summary>More options</summary><label>Time zone<select name=timezone>";
+  html += option("auto", "Automatic", s.timezone == "auto");
   for (const Zone &zone : ZONES) html += option(zone.posix, zone.name, s.timezone == zone.posix);
   html += "</select></label><div class=row><label>Quiet from (hour)<input type=number name=quietStart min=0 max=23 value=" +
           String(s.quietStart) + "></label><label>until (hour)<input type=number name=quietEnd min=0 max=23 value=" +
           String(s.quietEnd) + "></label></div><small>No redraws during quiet hours; the same hour twice turns this off.</small>"
           "<label class=c style=margin-top:14px><input type=checkbox name=upsideDown" +
-          String(s.upsideDown ? " checked" : "") + "> The picture is upside down</label>";
+          String(s.upsideDown ? " checked" : "") + "> The picture is upside down</label></details>";
 
   html += "<button>Save and show my birds</button></form></main>";
   return html;

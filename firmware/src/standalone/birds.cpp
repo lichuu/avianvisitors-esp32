@@ -56,6 +56,7 @@ bool geocode(const Settings &settings, float &lat, float &lon) {
   if (place.isNull()) return false;
   lat = place["latitude"].as<String>().toFloat();
   lon = place["longitude"].as<String>().toFloat();
+  cache.putString("state", place["state abbreviation"] | "");
   cache.putString("key", key);
   cache.putFloat("lat", lat);
   cache.putFloat("lon", lon);
@@ -77,6 +78,12 @@ bool topSpecies(const String &query, const uint8_t *pack, std::vector<Sighting> 
 }
 
 }  // namespace
+
+String postalState() {
+  Preferences cache;
+  cache.begin("geocode", true);
+  return cache.getString("state", "");
+}
 
 bool fetchBirds(const Settings &settings, const uint8_t *pack, std::vector<Sighting> &birds) {
   char query[360];

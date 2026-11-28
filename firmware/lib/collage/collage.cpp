@@ -24,8 +24,8 @@ namespace {
 // header   "AVPK" u16 version, sprites, collageW, collageH (css px)
 //          f32 xBias, yBias, countExp, smallFloor; u8 pad, dsf; u8 paper[3], ink[3]
 //          u8 id[16]: a digest of the contents
-// blobs    4 x (u32 offset, length): title image, empty-nest image, setup
-//          screen, title image without its small first line
+// blobs    5 x (u32 offset, length): title image, empty-nest image, setup
+//          screen, title image without its small first line, footer font
 // index    sprites x (char slug[40], u32 offset), sorted by slug; "<slug>-2" is
 //          the flight pose
 // sprite   u16 artW, artH (aspect), maskW, maskH, maskBytes; u8 labels
@@ -40,14 +40,18 @@ namespace {
 // alpha    u8 bits per pixel (1, 2 or 4), then a zlib stream of rows packed
 //          from the most significant bit, each padded to a byte
 // screen   a zlib stream of a whole frame of panel pixels
+// font     u16 glyphs, stripW, stripH, lineHeight (panel px)
+//          glyphs x (u8 char, i8 xOffset, yOffset, u8 w, h, advance, u16 stripX)
+//          u32 alphaBytes; alpha of one strip holding every glyph side by side
 
-constexpr size_t HEADER_BYTES = 52, BLOB_TABLE_BYTES = 32, INDEX_ENTRY_BYTES = 44;
+constexpr size_t HEADER_BYTES = 52, BLOB_TABLE_BYTES = 40, INDEX_ENTRY_BYTES = 44;
 constexpr int GRID_STRIDE = 4;      // upstream's occupancy cell, css px
 constexpr int LABEL_PAD = 1;        // upstream's COLLAGE_LABEL_PAD
 constexpr float FLY_PROBABILITY = 0.15f;
 // Upstream display.py: title height and title-to-collage gap, as fractions of
 // the opening's height. The headline alone is as tall as it is in the full title.
 constexpr float TITLE_HEIGHT = 0.065f, HEADLINE_HEIGHT = 0.036f, TITLE_GAP = 0.1f;
+constexpr float FOOTER_GAP = 24;  // panel px between the collage and the footer line
 
 template <typename T>
 T get(const uint8_t *p) {
@@ -505,6 +509,47 @@ bool drawLabel(Canvas &canvas, const LabelRecord &label, float dx, float dy, flo
   return true;
 }
 
+// One line of text in the pack's footer font, centred on `centreX`, drawn at
+// its native size so the small type stays crisp.
+bool drawText(Canvas &canvas, const uint8_t *font, const char *text, float centreX, int top, const uint8_t ink[3]) {
+  int glyphs = get<uint16_t>(font), stripW = get<uint16_t>(font + 2), stripH = get<uint16_t>(font + 4);
+  const uint8_t *table = font + 8, *blob = table + glyphs * 8;
+  auto find = [&](char c) -> const uint8_t * {
+    for (int i = 0; i < glyphs; i++) {
+      if (table[i * 8] == uint8_t(c)) return table + i * 8;
+    }
+    return nullptr;
+  };
+  int width = 0;
+  for (const char *c = text; *c; c++) {
+    if (const uint8_t *g = find(*c)) width += g[5];
+  }
+  uint8_t *strip = unpackAlpha(blob + 4, get<uint32_t>(blob), stripW, stripH);
+  if (!strip) return false;
+  int pen = int(centreX - width / 2.0f);
+  for (const char *c = text; *c; c++) {
+    const uint8_t *g = find(*c);
+    if (!g) continue;
+    int left = pen + int8_t(g[1]), glyphTop = top + int8_t(g[2]), stripX = get<uint16_t>(g + 6);
+    for (int y = 0; y < g[4]; y++) {
+      for (int x = 0; x < g[3]; x++) {
+        int px = left + x, py = glyphTop + y;
+        uint32_t cover = strip[y * stripW + stripX + x] * 256 / 15;
+        if (!cover || px < 0 || py < 0 || px >= WIDTH || py >= HEIGHT) continue;
+        uint16_t &out = canvas.px[py * WIDTH + px];
+        uint32_t r = (out >> 11) << 3, gr = ((out >> 5) & 63) << 2, b = (out & 31) << 3;
+        r = (ink[0] * cover + r * (256 - cover)) >> 8;
+        gr = (ink[1] * cover + gr * (256 - cover)) >> 8;
+        b = (ink[2] * cover + b * (256 - cover)) >> 8;
+        out = uint16_t((r >> 3) << 11 | (gr >> 2) << 5 | b >> 3);
+      }
+    }
+    pen += g[5];
+  }
+  free(strip);
+  return true;
+}
+
 // ---- panel -----------------------------------------------------------------
 
 // The Inky library's inks (black, white, yellow, red, blue, green) and the
@@ -610,7 +655,11 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
     titleW = boxW;
   }
   float gap = options.title ? roundf(boxH * TITLE_GAP) : 0;
-  float roomW = boxW * options.collageWidth, roomH = boxH - titleH - gap;
+  // The footer sits on the opening's bottom edge; everything else centres in what is left.
+  const uint8_t *font = blob(pack, 4);
+  bool footer = options.footer && *options.footer;
+  float footerH = footer ? get<uint16_t>(font + 6) + FOOTER_GAP : 0;
+  float roomW = boxW * options.collageWidth, roomH = boxH - titleH - gap - footerH;
 
   Box bounds{0, 0, 1, 1};
   float scale = 1;
@@ -624,7 +673,7 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
     scale = std::min(roomW / (bounds.x1 - bounds.x0), roomH / (bounds.y1 - bounds.y0));
   }
   float collageW = (bounds.x1 - bounds.x0) * scale, collageH = (bounds.y1 - bounds.y0) * scale;
-  float top = (HEIGHT - (titleH + gap + collageH)) / 2;
+  float top = (HEIGHT - footerH - (titleH + gap + collageH)) / 2;
   float left = (WIDTH - collageW) / 2, collageTop = top + titleH + gap;
   if (options.title) ok &= drawImage(canvas, title, (WIDTH - titleW) / 2, top, titleW, titleH);
   if (tiles.empty()) ok &= drawImage(canvas, empty, left, collageTop, collageW, collageH);
@@ -644,6 +693,7 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
     ok &= drawLabel(canvas, LabelRecord(t.label), x, y, (t.labelBox.x1 - t.labelBox.x0) * scale,
                     (t.labelBox.y1 - t.labelBox.y0) * scale, head.ink);
   }
+  if (footer) ok &= drawText(canvas, font, options.footer, WIDTH / 2.0f, int((HEIGHT + boxH) / 2 - footerH + FOOTER_GAP), head.ink);
   if (ok) dither(canvas, options.saturation, frame);
   free(canvas.px);
   return ok ? drawn : -1;

@@ -27,6 +27,7 @@ struct Options {
   bool title = true;
   bool eyebrow = true;       // the small "Avian Visitors" line above the headline
   uint32_t seed = 1;         // picks which birds show their flight pose
+  const char *footer = nullptr;  // one small line under the collage (ASCII), or none
   float saturation = 0.6f;   // ink saturation, as upstream's `saturation`
   float opening = 0.95f;     // content height as a fraction of the panel
   float collageWidth = 0.9f; // collage width as a fraction of the opening

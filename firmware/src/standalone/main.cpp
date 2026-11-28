@@ -13,11 +13,13 @@
 #include <WiFi.h>
 #include <collage.h>
 #include <esp_partition.h>
+#include <esp_sntp.h>
 
 #include "../el133uf1.h"
 #include "birds.h"
 #include "portal.h"
 #include "settings.h"
+#include "timezone.h"
 #include "update.h"
 
 // Inflating a label and decoding a JPEG both want more stack than the default 8 KB.
@@ -28,6 +30,9 @@ namespace {
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr uint32_t DOUBLE_RESET_WINDOW_MS = 3000;
 constexpr int HEAL_HOURS = 24;
+// How long the frame may fail quietly before it says so on the picture.
+constexpr int64_t SILENT_FAILURE_SECONDS = 3 * 24 * 3600;
+constexpr time_t CLOCK_IS_SET = 1600000000;  // any time after 2020 came from the network
 constexpr char SETUP_SIGNATURE[] = "setup";
 // Bump when the drawing changes, so every frame redraws once after an update.
 constexpr int DRAWING_REVISION = 1;
@@ -76,6 +81,8 @@ void rotate180(uint8_t *pixels, size_t len) {
     pixels[j] = swapNibbles(first);
   }
 }
+
+bool clockSet() { return time(nullptr) > CLOCK_IS_SET; }
 
 // Pushes a frame and records what is now on the glass.
 bool show(uint8_t *frame, const String &signature) {
@@ -127,52 +134,138 @@ String signatureOf(const std::vector<Sighting> &birds) {
   return hex;
 }
 
-bool quietNow(bool clockSet) {
-  if (!clockSet || settings.quietStart == settings.quietEnd) return false;
+bool quietNow() {
+  if (!clockSet() || settings.quietStart == settings.quietEnd) return false;
   time_t now = time(nullptr);
   int hour = localtime(&now)->tm_hour, s = settings.quietStart, e = settings.quietEnd;
   return s < e ? (hour >= s && hour < e) : (hour >= s || hour < e);
 }
 
-// Joins the saved network and sets the clock. Returns whether the clock is set.
-bool connect(bool &clockSet) {
+// The picture as one line per bird ("Genus species=count"), so the same
+// picture can be drawn again later with a different footer.
+String listOf(const std::vector<Sighting> &birds) {
+  String text;
+  for (const Sighting &b : birds) text += b.sci + "=" + b.count + "\n";
+  return text;
+}
+
+std::vector<Sighting> birdsFrom(const String &text) {
+  std::vector<Sighting> birds;
+  for (int at = 0; at < int(text.length());) {
+    int end = text.indexOf('\n', at), eq = text.indexOf('=', at);
+    if (end < 0) end = text.length();
+    if (eq > at && eq < end) birds.push_back({text.substring(at, eq), uint32_t(text.substring(eq + 1, end).toInt())});
+    at = end + 1;
+  }
+  return birds;
+}
+
+// Composes and pushes a collage with `footer` under it.
+bool draw(const std::vector<Sighting> &birds, uint32_t seed, const String &footer, const String &signature) {
+  WiFi.disconnect(true);  // the radio is not needed from here, and rendering wants the memory
+  WiFi.mode(WIFI_OFF);
+  std::vector<collage::Bird> list;
+  for (const Sighting &b : birds) list.push_back({b.sci.c_str(), b.count});
+  collage::Options options;
+  options.names = settings.names;
+  options.eyebrow = settings.eyebrow;
+  options.seed = seed;
+  options.footer = footer.c_str();
+  uint8_t *frame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));
+  uint32_t began = millis();
+  if (!frame || collage::render(pack, list.data(), list.size(), options, frame) < 0) {
+    Serial.println("render failed: out of memory");
+    return false;
+  }
+  Serial.printf("rendered in %lu ms\n", millis() - began);
+  return show(frame, signature);
+}
+
+// A frame that cannot reach its birds keeps its last picture. After a few
+// days of that, it redraws the same picture once with a line saying so, or
+// its owner would never know to look.
+void noteFailure(bool wifi) {
+  Preferences state;
+  state.begin("state");
+  time_t now = time(nullptr);
+  int64_t since = state.getLong64("failSince", 0);
+  int failures = state.getInt("failures", 0) + 1;
+  state.putInt("failures", failures);
+  if (!since && clockSet()) state.putLong64("failSince", since = now);
+  // Without a clock (never online since power-up), count wakes instead.
+  int64_t failing = since ? now - since : int64_t(failures) * settings.pollMinutes * 60;
+  String last = state.getString("birds", "");
+  if (failing < SILENT_FAILURE_SECONDS || state.getBool("noted", false) || !last.length() || quietNow()) return;
+
+  String when;
+  if (since) {
+    char day[16];
+    time_t start = since;
+    strftime(day, sizeof day, " since %A", localtime(&start));
+    when = day;
+  }
+  String footer = wifi ? "Offline" + when + ". Press reset twice to reconnect."
+                       : "No word from BirdWeather" + when + ".";
+  String signature = state.getString("sig", "");
+  uint32_t seed = state.getUInt("seed", 1);
+  state.end();
+  Serial.println(footer);
+  if (draw(birdsFrom(last), seed, footer, signature)) {
+    state.begin("state");
+    state.putBool("noted", true);
+  }
+}
+
+// Joins the saved network and asks the network for the time.
+bool connect(bool &networkTime) {
   WiFi.mode(WIFI_STA);
   WiFi.begin(settings.ssid.c_str(), settings.password.c_str());
   uint32_t start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_TIMEOUT_MS) delay(100);
   if (WiFi.status() != WL_CONNECTED) return false;
-  configTzTime(settings.timezone.c_str(), "pool.ntp.org", "time.nist.gov");
-  struct tm local;
-  clockSet = getLocalTime(&local, 10000);
+  // The clock keeps running through deep sleep, so a failed sync is survivable.
+  // sntp is started directly: configTime() would reset the time zone to UTC.
+  sntp_setoperatingmode(SNTP_OPMODE_POLL);
+  sntp_setservername(0, "pool.ntp.org");
+  sntp_setservername(1, "time.nist.gov");
+  if (!sntp_enabled()) sntp_init();
+  uint32_t asked = millis();
+  while (sntp_get_sync_status() != SNTP_SYNC_STATUS_COMPLETED && millis() - asked < 10000) delay(100);
+  networkTime = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED || clockSet();
   return true;
 }
 
 void run() {
-  bool clockSet = false;
-  if (!connect(clockSet)) {
+  bool networkTime = false;
+  if (!connect(networkTime)) {
     Serial.println("wifi: could not connect");
     // Details that have never worked are most likely a mistyped password.
     if (!settings.verified) setupMode();
+    else noteFailure(true);
     return;
   }
   if (!settings.verified) {
     settings.verified = true;
     settings.save();
   }
-  if (clockSet) checkForUpdate(pack);  // restarts if it installs anything
+  if (clockSet()) checkForUpdate(pack);  // restarts if it installs anything
 
   std::vector<Sighting> birds;
   if (!fetchBirds(settings, pack, birds)) {
     Serial.println("bird lookup failed");
+    noteFailure(false);
     return;
   }
+  resolveTimezone(settings, postalState());
   String signature = signatureOf(birds);
   Preferences state;
-  state.begin("state", true);
-  bool changed = signature != state.getString("sig", "");
-  bool healDue = clockSet && time(nullptr) - state.getLong64("refreshed", 0) >= HEAL_HOURS * 3600;
-  state.end();
-  if (quietNow(clockSet)) {
+  state.begin("state");
+  state.putLong64("failSince", 0);
+  state.putInt("failures", 0);
+  // A picture carrying the offline note is stale the moment the frame is back.
+  bool changed = signature != state.getString("sig", "") || state.getBool("noted", false);
+  bool healDue = clockSet() && time(nullptr) - state.getLong64("refreshed", 0) >= HEAL_HOURS * 3600;
+  if (quietNow()) {
     Serial.println("quiet hours; skip");
     return;
   }
@@ -182,23 +275,19 @@ void run() {
   }
   Serial.printf("refresh: %s, %u birds\n", changed ? "changed" : "heal", unsigned(birds.size()));
   uint32_t seed = esp_random();
-  WiFi.disconnect(true);  // the radio is not needed from here, and rendering wants the memory
-  WiFi.mode(WIFI_OFF);
-
-  std::vector<collage::Bird> list;
-  for (const Sighting &b : birds) list.push_back({b.sci.c_str(), b.count});
-  collage::Options options;
-  options.names = settings.names;
-  options.eyebrow = settings.eyebrow;
-  options.seed = seed;
-  uint8_t *frame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));
-  uint32_t began = millis();
-  if (!frame || collage::render(pack, list.data(), list.size(), options, frame) < 0) {
-    Serial.println("render failed: out of memory");
-    return;
+  String footer;
+  if (clockSet()) {
+    char date[24];
+    time_t now = time(nullptr);
+    strftime(date, sizeof date, "as of %b %e", localtime(&now));
+    footer = date;
+    footer.replace("  ", " ");  // %e pads single-digit days
   }
-  Serial.printf("rendered in %lu ms\n", millis() - began);
-  if (show(frame, signature)) Serial.println("panel updated");
+  state.putString("birds", listOf(birds));
+  state.putUInt("seed", seed);
+  state.putBool("noted", false);
+  state.end();
+  if (draw(birds, seed, footer, signature)) Serial.println("panel updated");
 }
 
 }  // namespace
@@ -206,12 +295,13 @@ void run() {
 void setup() {
   Serial.begin(115200);
   settings.load();
+  restoreTimezone();
   pack = mapPack();
   if (!pack) {
     Serial.println("no asset pack in flash: run `platformio run -e standalone -t uploadassets`");
     // An interrupted artwork update leaves the frame here; fetch it again.
-    bool clockSet;
-    if (settings.complete() && connect(clockSet)) checkForUpdate(nullptr);
+    bool networkTime;
+    if (settings.complete() && connect(networkTime)) checkForUpdate(nullptr);
     deepSleep();
   }
   bool woke = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;

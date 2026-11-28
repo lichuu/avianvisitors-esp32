@@ -10,7 +10,7 @@ struct Settings {
   String zip, country = "us", station;
   bool names = true;
   bool eyebrow = true;  // the small "Avian Visitors" line above the headline
-  String timezone = "EST5EDT,M3.2.0,M11.1.0";  // POSIX TZ
+  String timezone = "auto";                    // "auto", or a POSIX TZ the owner chose
   int quietStart = 0, quietEnd = 0;            // local hours; equal = no quiet hours
   int pollMinutes = 30;
   bool upsideDown = false;

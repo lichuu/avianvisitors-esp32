@@ -45,6 +45,13 @@ network called **Avian Frame**. Join it from a phone, pick the home network,
 enter a postal code, and save. Pressing reset twice within three seconds
 brings the setup page back.
 
+A small line under the collage says when it was drawn ("as of Nov 27"). If
+the frame cannot reach its Wi-Fi or BirdWeather for three days it redraws the
+same picture once with a note saying so, and drops the note as soon as it is
+back. The time zone for quiet hours and that date is worked out from the
+postal code's state in the US and from the connection's location elsewhere;
+More options on the setup page overrides it.
+
 The pack holds all 666 of upstream's illustrations at 320 px, their packing
 silhouettes, and every name label as upstream's frontend draws it, captured at
 three sizes. `tools/render_host.cpp` runs the board's renderer on a PC:

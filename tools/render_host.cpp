@@ -30,6 +30,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--no-eyebrow")) options.eyebrow = false;
     else if (!strcmp(argv[i], "--setup")) setup = true;
     else if (!strncmp(argv[i], "--seed=", 7)) options.seed = atoi(argv[i] + 7);
+    else if (!strncmp(argv[i], "--footer=", 9)) options.footer = argv[i] + 9;
     else names.push_back(argv[i]);
   }
   for (std::string &n : names) {

@@ -9,7 +9,8 @@ Runs inside the render image (it needs upstream's frontend and Chromium):
 The pack holds, for every bird and pose: the artwork (JPEG plus a 4-bit alpha
 mask), upstream's packing silhouette, and the name label as upstream's frontend
 drew it at three tile sizes. It also holds the title (with and without its
-small first line), the empty-nest card and the setup screen. Format: see firmware/lib/collage/pack.h.
+small first line), the empty-nest card, the setup screen, and letter shapes
+for the footer line. Format: see firmware/lib/collage/pack.h.
 """
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ PAGE_SIZES = (3, 9, 24)
 CELL = 4  # css px per label collision cell: upstream's GRID_STRIDE
 ART_BITS = 2    # alpha depth kept for artwork edges
 LABEL_BITS = 1  # and for lettering, which is captured at 3x and scaled down
+FOOTER_PX = 30  # size of the footer line's type, in panel pixels
 
 
 def coverage(alpha: Image.Image, bits: int) -> bytes:
@@ -108,6 +110,35 @@ def label_record(tile, shot):
     head = struct.pack("<6fHHIH", iw, ih, dx, dy, w, h, ink.width, ink.height, len(alpha), len(cells))
     # Cell boxes in quarter css px.
     return head + b"".join(struct.pack("<4h", *(round(v * 4) for v in c)) for c in cells) + alpha
+
+
+def footer_font() -> bytes:
+    """Letter shapes for the one line the frame writes itself (the date, or a
+    note that it is offline): printable ASCII in a small serif italic.
+
+    u16 glyphs, stripW, stripH, lineHeight; glyphs x (u8 char, i8 xOffset,
+    yOffset, u8 w, h, advance, u16 stripX); u32 alphaBytes; alpha of a strip
+    holding every glyph side by side."""
+    font = ImageFont.truetype("/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf", FOOTER_PX)
+    ascent, descent = font.getmetrics()
+    pad = FOOTER_PX
+    glyphs, images = [], []
+    x = 0
+    for code in range(32, 127):
+        cell = Image.new("L", (pad * 3, ascent + descent + pad), 0)
+        ImageDraw.Draw(cell).text((pad, 0), chr(code), font=font, fill=255)
+        box = cell.getbbox() or (pad, 0, pad, 0)
+        ink = cell.crop(box)
+        glyphs.append(struct.pack("<BbbBBBH", code, box[0] - pad, box[1], ink.width, ink.height,
+                                  round(font.getlength(chr(code))), x))
+        images.append((x, ink))
+        x += ink.width
+    strip = Image.new("L", (max(x, 1), max(i.height for _, i in images)), 0)
+    for at, ink in images:
+        strip.paste(ink, (at, 0))
+    alpha = coverage(strip, 2)
+    return (struct.pack("<HHHH", len(glyphs), strip.width, strip.height, ascent + descent) + b"".join(glyphs)
+            + struct.pack("<I", len(alpha)) + alpha)
 
 
 def setup_screen() -> bytes:
@@ -223,14 +254,14 @@ def main():
 
     screen = setup_screen()
     look = capture.LOOK
-    blobs = (title, empty, screen, headline)
+    blobs = (title, empty, screen, headline, footer_font())
     # The pack's identity, for the frame to tell an update from what it has.
     pack_id = hashlib.md5(b"".join(blobs) + b"".join(slug + body for slug, body in sprites)).digest()
     header = struct.pack("<4sHHHH4fBB3B3B16s", b"AVPK", 1, len(sprites), collage_size[0], collage_size[1],
                          look["xbias"], look["ybias"], look["count_exp"], look["small_floor"],
                          look["pad"], capture.DSF, *PAPER, 0, 0, 0, pack_id)
     index_size = len(sprites) * 44
-    fixed = len(header) + 8 * 4 + index_size
+    fixed = len(header) + 8 * len(blobs) + index_size
     parts, offset = [], fixed
     table = b""
     for blob in blobs:
