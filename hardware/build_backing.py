@@ -30,7 +30,7 @@ REBATE_W, REBATE_H = 215.9, 298.45   # recess the stack sits in (tape measure)
 REBATE_D = 10.5                      # ledge to the back of the wood (calipers)
 WOOD = 11.0                          # wood outside the recess: looks only
 FRONT_T = 1.6                        # plexiglass and mat together (1.5 to 1.75)
-MDF_T = 2.8                          # the frame's own back, kept as a pressure plate
+MDF_T = 3.6                          # the frame's own back (calipers); its clips stand 2.6 mm above it
 
 # --- the panel (Seeed's T133A01 drawing) ---------------------------------------
 PANEL_W, PANEL_H, PANEL_T = 208.8, 284.7, 0.85
