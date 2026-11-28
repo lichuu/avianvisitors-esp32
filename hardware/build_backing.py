@@ -2,6 +2,8 @@
 """Build the printed back cover for the frame with SolidCraft.
 
   hardware/build_backing.py        # writes backing.sc, backing-*.3mf, backing.step
+  hardware/build_backing.py --test # writes backing-test-corner.3mf: one corner, to
+                                   # try the fit, a spring bar and a press-tab cheaply
 
 The cover replaces the frame's MDF back as the outermost layer: it sits on the
 back of an A4 FLYJOE oak frame (the one upstream's BirdPicBacking fits), holds
@@ -193,15 +195,23 @@ for sx in (1, -1):
         cylinder("Rim screw counterbore", sx * 111.5, sy * 100, Z_COVER_BACK - 1, Z_COVER_BACK + 3, 6.6, B, "cut")
 
 step("appearance.assign", bodies=[B], color="#3b3f46")
-step("solid.split_body", name="Split for the print bed", body=B, plane={"origin": [0, SEAM_Y, 0], "normal": [0, 1, 0]})
-step("body.rename", body=B, name="Backing top")
-step("body.rename", body=B + " (1)", name="Backing bottom")
-step("file.export_3mf", path="backing-top.3mf", bodies=["Backing top"], quality="fine")
-step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
-step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
+TEST = "--test" in sys.argv
+if TEST:
+    # The bottom corner on the driver board's side: a spring bar, an end stop,
+    # a rim screw hole, the reset press-tab and the switch window.
+    box("Test corner", -COVER_W / 2 - 1, -COVER_H / 2 - 1, Z_COVER_BACK - 1, -36, -46, 1, B, "intersect")
+    step("file.export_3mf", path="backing-test-corner.3mf", bodies=[B], quality="fine")
+else:
+    step("solid.split_body", name="Split for the print bed", body=B, plane={"origin": [0, SEAM_Y, 0], "normal": [0, 1, 0]})
+    step("body.rename", body=B, name="Backing top")
+    step("body.rename", body=B + " (1)", name="Backing bottom")
+    step("file.export_3mf", path="backing-top.3mf", bodies=["Backing top"], quality="fine")
+    step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
+    step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
 
-script = os.path.join(HERE, "backing.script.json")
+name = "backing-test" if TEST else "backing"
+script = os.path.join(HERE, name + ".script.json")
 with open(script, "w") as f:
     json.dump({"commands": steps}, f, indent=1)
 sys.exit(subprocess.call(["solidcraft-cli", "run", script, "--script-relative", "--save",
-                          os.path.join(HERE, "backing.sc"), "--quiet"]))
+                          os.path.join(HERE, name + ".sc"), "--quiet"]))
