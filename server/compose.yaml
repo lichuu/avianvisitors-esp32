@@ -13,10 +13,8 @@ services:
     volumes:
       - birdframe-config:/config   # config.toml, edited from the web UI
       - birdframe-data:/data
-      - birdframe-site:/opt/AvianVisitors/scripts   # the website's detections
     shm_size: 1gb
 
 volumes:
   birdframe-config:
   birdframe-data:
-  birdframe-site:

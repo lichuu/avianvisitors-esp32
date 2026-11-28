@@ -11,7 +11,7 @@ it redraws only when the signature changes or a heal is due.
 It listens on two ports. PORT is safe to publish: it is what the frame and
 visitors reach, and nothing on it changes anything.
 
-  GET /            upstream's website, from BirdWeather data (website.py)
+  GET /            the website (site/), and its API under /api/ (website.py)
   GET /meta        key=value lines the frame polls: signature, checksum, cadence
   GET /frame.bin   960000 bytes of panel pixels (?sig= pins the expected frame)
   GET /frame.png   what the panel will show
@@ -148,7 +148,7 @@ class Frame:
         self.seen = None          # the frame's last poll
         self.error = "no frame rendered yet"
         self.site = website.Site(log)
-        website.write_site_name(self.cfg["shoot_title"])
+        self.site.name = self.cfg["shoot_title"] or "Avian Visitors"
         self._restore()
 
     def _restore(self):
@@ -260,7 +260,7 @@ class Frame:
         with self.save_lock:
             settings.write(CONFIG, settings.apply(settings.read(CONFIG), posted))
         self.cfg = load_config()
-        website.write_site_name(self.cfg["shoot_title"])
+        self.site.name = self.cfg["shoot_title"] or "Avian Visitors"
         self.wake.set()
         self.site.wake.set()
 
@@ -348,21 +348,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def _site(self, url):
         site = self.frame.site
-        if url.path.startswith("/avian/api/"):
-            name = url.path[len("/avian/api/"):]
-            if name == "recording.php":
-                found = site.recording(urllib.parse.parse_qs(url.query))
-                return self._ranged(found, [("Cache-Control", "public, max-age=86400")])
-            try:
-                reply = site.api(name, url.query, self.client_address[0], self.headers)
-            except OSError as e:
-                return self._json(502, {"error": f"site backend unavailable: {e}"})
-            if reply is None:
-                return self._json(404, {"error": "not available on this site"})
-            status, headers, body = reply
-            return self._send(status, None, body, headers)
-        found = website.Site.page(url.path)
-        return self._ranged(found, [("Cache-Control", "public, max-age=300")])
+        query = urllib.parse.parse_qs(url.query)
+        if url.path == "/api/recording":
+            return self._ranged(site.recording(query), [("Cache-Control", "public, max-age=86400")])
+        if url.path == "/api/stamp-filters":
+            return self._ranged(site.stamp_filters(), [("Cache-Control", "public, max-age=3600")])
+        if url.path.startswith("/api/"):
+            body = site.api(url.path[len("/api/"):], query)
+            if body is None:
+                return self._json(404, {"error": "not found"})
+            return self._send(200, "application/json", json.dumps(body).encode(),
+                              [("Cache-Control", "public, max-age=30")])
+        width = query.get("w", [""])[0]
+        if url.path.startswith("/art/") and width.isdigit():
+            found = website.Site.art_small(url.path[len("/art/"):], int(width))
+            return self._ranged(found, [("Cache-Control", "public, max-age=604800")])
+        found = website.Site.file(url.path)
+        # Built files carry a hash in their name; the page itself must stay fresh.
+        age = 31536000 if url.path.startswith("/assets/") else 300 if found else 0
+        return self._ranged(found, [("Cache-Control", f"public, max-age={age}")])
 
     def _ranged(self, found, headers):
         """Send a file, honouring a single byte range (Safari asks for audio that way)."""
