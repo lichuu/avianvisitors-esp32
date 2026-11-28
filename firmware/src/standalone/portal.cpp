@@ -32,6 +32,7 @@ Settings fromForm(WebServer &form, Settings next) {
   next.quietStart = constrain(form.arg("quietStart").toInt(), 0, 23);
   next.quietEnd = constrain(form.arg("quietEnd").toInt(), 0, 23);
   next.upsideDown = form.hasArg("upsideDown");
+  next.mat = form.hasArg("mat");
   next.verified = false;
   return next;
 }

@@ -52,6 +52,10 @@ back. The time zone for quiet hours and that date is worked out from the
 postal code's state in the US and from the connection's location elsewhere;
 More options on the setup page overrides it.
 
+By default the picture is laid out as upstream's is, inside the A5 window of
+the mat in an A4 frame; "The frame has its mat in" under More options turns
+that off and draws to the panel's edges.
+
 The pack holds all 666 of upstream's illustrations at 320 px, their packing
 silhouettes, and every name label as upstream's frontend draws it, captured at
 three sizes. `tools/render_host.cpp` runs the board's renderer on a PC:

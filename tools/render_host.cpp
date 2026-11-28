@@ -1,6 +1,6 @@
 // Runs the board's collage renderer on a PC.
 //   g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/collage/collage.cpp -o render_host
-//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--setup] "Cyanocitta cristata=40" "Poecile atricapillus=25" ...
+//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--setup] "Cyanocitta cristata=40" "Poecile atricapillus=25" ...
 // frame.bin is what the panel would be sent; server/panel.py's unpack() turns it into a PNG.
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +28,7 @@ int main(int argc, char **argv) {
   for (int i = 3; i < argc; i++) {
     if (!strcmp(argv[i], "--no-names")) options.names = false;
     else if (!strcmp(argv[i], "--no-eyebrow")) options.eyebrow = false;
+    else if (!strcmp(argv[i], "--mat")) options.behindA5Mat();
     else if (!strcmp(argv[i], "--setup")) setup = true;
     else if (!strncmp(argv[i], "--seed=", 7)) options.seed = atoi(argv[i] + 7);
     else if (!strncmp(argv[i], "--footer=", 9)) options.footer = argv[i] + 9;

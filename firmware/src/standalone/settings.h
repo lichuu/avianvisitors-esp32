@@ -10,6 +10,7 @@ struct Settings {
   String zip, country = "us", station;
   bool names = true;
   bool eyebrow = true;  // the small "Avian Visitors" line above the headline
+  bool mat = true;      // the frame has its A5 mat in; false draws to the panel's edges
   String timezone = "auto";                    // "auto", or a POSIX TZ the owner chose
   int quietStart = 0, quietEnd = 0;            // local hours; equal = no quiet hours
   int pollMinutes = 30;
@@ -29,6 +30,7 @@ struct Settings {
     station = p.getString("station", "");
     names = p.getBool("names", true);
     eyebrow = p.getBool("eyebrow", true);
+    mat = p.getBool("mat", true);
     timezone = p.getString("timezone", timezone);
     quietStart = p.getInt("quietStart", 0);
     quietEnd = p.getInt("quietEnd", 0);
@@ -48,6 +50,7 @@ struct Settings {
     p.putString("station", station);
     p.putBool("names", names);
     p.putBool("eyebrow", eyebrow);
+    p.putBool("mat", mat);
     p.putString("timezone", timezone);
     p.putInt("quietStart", quietStart);
     p.putInt("quietEnd", quietEnd);

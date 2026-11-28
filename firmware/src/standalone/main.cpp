@@ -127,7 +127,7 @@ String signatureOf(const std::vector<Sighting> &birds) {
     hash = (hash ^ 0xFF) * 0x100000001B3ULL;
   };
   mix(String(DRAWING_REVISION) + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
-      (settings.upsideDown ? "u" : "-"));
+      (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-"));
   for (const String &part : parts) mix(part);
   char hex[17];
   snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(hash));
@@ -169,6 +169,7 @@ bool draw(const std::vector<Sighting> &birds, uint32_t seed, const String &foote
   collage::Options options;
   options.names = settings.names;
   options.eyebrow = settings.eyebrow;
+  if (settings.mat) options.behindA5Mat();
   options.seed = seed;
   options.footer = footer.c_str();
   uint8_t *frame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));

@@ -99,7 +99,9 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
           String(s.quietStart) + "></label><label>until (hour)<input type=number name=quietEnd min=0 max=23 value=" +
           String(s.quietEnd) + "></label></div><small>No redraws during quiet hours; the same hour twice turns this off.</small>"
           "<label class=c style=margin-top:14px><input type=checkbox name=upsideDown" +
-          String(s.upsideDown ? " checked" : "") + "> The picture is upside down</label></details>";
+          String(s.upsideDown ? " checked" : "") + "> The picture is upside down</label>"
+          "<label class=c><input type=checkbox name=mat" + String(s.mat ? " checked" : "") +
+          "> The frame has its mat in<small>Untick to draw right to the panel's edges.</small></label></details>";
 
   html += "<button>Save and show my birds</button></form></main>";
   return html;

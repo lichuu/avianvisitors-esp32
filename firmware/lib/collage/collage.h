@@ -31,6 +31,13 @@ struct Options {
   float saturation = 0.6f;   // ink saturation, as upstream's `saturation`
   float opening = 0.95f;     // content height as a fraction of the panel
   float collageWidth = 0.9f; // collage width as a fraction of the opening
+
+  // Upstream's layout for its frame: an A4 frame whose mat has an A5 window.
+  // Everything is drawn inside that window.
+  void behindA5Mat() {
+    opening = 0.7071f;
+    collageWidth = 0.66f;
+  }
 };
 
 // The pack layout this code reads.
