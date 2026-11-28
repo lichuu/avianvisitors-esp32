@@ -161,7 +161,7 @@ def setup_screen() -> bytes:
     line("2.  A setup page opens. If it doesn't, visit", 990, serif, 46)
     line("http://192.168.4.1", 1060, hand, 96)
     line("3.  Choose your Wi-Fi and enter your postal code", 1220, serif, 46)
-    line("To return here later, press reset twice.", 1420, serif, 34, (90, 88, 80))
+    line("To return here later, hold the button on the back for three seconds.", 1420, serif, 34)
     return zlib.compress(panel.pack(img, 0.6), 9)
 
 

@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Build the printed back cover for the frame with SolidCraft.
+
+  hardware/build_backing.py        # writes backing.sc, backing-*.3mf, backing.step
+
+The cover replaces the frame's MDF back as the outermost layer: it sits on the
+back of an A4 FLYJOE oak frame (the one upstream's BirdPicBacking fits), holds
+the panel stack flat through four printed spring bars, and carries the driver
+board, the battery and a USB-C socket. Every dimension is a number in this
+file; change one and run it again.
+
+Axes: X across the frame and Y up it, seen from the front; Z = 0 is the ledge
+the plexiglass rests on, and the back of the frame is towards -Z. All mm.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# --- the frame (measured) ---------------------------------------------------
+REBATE_W, REBATE_H = 215.9, 298.45   # recess the stack sits in (tape measure)
+REBATE_D = 10.5                      # ledge to the back of the wood (calipers)
+WOOD = 11.0                          # wood outside the recess: looks only
+FRONT_T = 1.6                        # plexiglass and mat together (1.5 to 1.75)
+MDF_T = 2.8                          # the frame's own back, kept as a pressure plate
+
+# --- the panel (Seeed's T133A01 drawing) ---------------------------------------
+PANEL_W, PANEL_H, PANEL_T = 208.8, 284.7, 0.85
+AA_W, AA_H, AA_TOP = 202.8, 270.4, 3.0   # picture area; 3 mm border at the top and sides
+FPC_X, FPC_W, FPC_LEN = 40.24, 134.0, 29.75  # ribbon: start from the left edge, width (approx), length
+FPC_TAIL = 30.5                      # the ribbon's connector end
+# The panel sits at the top of the recess so the ribbon has room to fold at the bottom.
+PANEL_UP = (REBATE_H - PANEL_H) / 2 - 0.5
+
+# --- the cover (outline and depths from upstream's BirdPicBacking) ---------------
+COVER_W, COVER_H, COVER_D = 231.0, 317.6, 10.0
+WALL = 3.0                           # back wall
+CORNER_R, CHAMFER = 12.0, 2.0
+PRELOAD = 0.5                        # how far the spring bars press past the MDF
+SEAM_Y = 32.0                        # where the two printed halves meet
+
+# --- the driver board (Seeed's EE02 KiCad file) ----------------------------------
+BOARD_L, BOARD_W, BOARD_T = 80.0, 41.23, 1.6
+BOARD_HOLES = ((2.47, 2.56), (38.68, 2.56), (2.47, 77.46), (38.68, 77.46))  # (across, along), 2.5 mm
+BOARD_SOCKET_AT = 56.76              # ribbon socket centre, along the board from its USB end
+BOARD_KEY1, BOARD_RESET, BOARD_SWITCH = 31.59, 59.59, 69.66  # along the board, on its button edge
+# The buttons push sideways, out of the board's edge. PROVISIONAL until measured on the board:
+PLUNGER_OUT = 1.2                    # how far a plunger tip stands past the board's edge
+PLUNGER_BELOW = 1.75                 # plunger centre below the board (parts face the cover's floor)
+TAB_T = 1.2                          # thickness of a press-tab's flexing tongue
+BOARD_STANDOFF = 5.4                 # PROVISIONAL: parts face the cover's floor; confirm on the real board
+PEG_D = 2.2
+
+# --- the battery (7565121 pouch cell) and the USB-C panel socket --------------------
+BATT_L, BATT_W, BATT_T = 123.0, 65.0, 7.5
+USB_W, USB_D, USB_HOLES = 37.0, 17.0, 28.0   # bracket length, depth, screw spacing
+USB_T = 7.5                          # PROVISIONAL: bracket thickness, not on the listing
+USB_X = 45.0                         # bracket centre along the bottom edge
+
+# --- derived ---------------------------------------------------------------------
+Z_FRAME_BACK = -REBATE_D
+Z_COVER_BACK = Z_FRAME_BACK - COVER_D
+Z_FLOOR = Z_COVER_BACK + WALL
+Z_MDF_BACK = -(FRONT_T + PANEL_T + MDF_T)
+Z_BAR_TOP = Z_MDF_BACK - 0.3
+PANEL_Y0 = -PANEL_H / 2 + PANEL_UP
+# The board lies across the frame, ribbon socket edge down, its socket under the ribbon's tail.
+TAIL_X = -PANEL_W / 2 + FPC_X + FPC_TAIL / 2
+BOARD_X1 = TAIL_X + BOARD_SOCKET_AT          # the USB end, pointing towards +X
+BOARD_X0 = BOARD_X1 - BOARD_L
+BOARD_Y0 = PANEL_Y0 + 21.4                   # where the folded ribbon reaches, with slack
+BOARD_Y1 = BOARD_Y0 + BOARD_W                # the edge with the buttons
+BATT_X0, BATT_Y0 = -BATT_L / 2, BOARD_Y1 + 29.9
+
+steps = []
+
+
+def step(command, **params):
+    steps.append({"command": command, "params": params})
+
+
+def box(name, x0, y0, z0, x1, y1, z1, body, operation="join"):
+    params = dict(name=name, length=x1 - x0, width=y1 - y0, height=z1 - z0, corner=[x0, y0, z0],
+                  operation=operation)
+    if operation == "new":
+        params["body_name"] = body
+    else:
+        params["targets"] = [body]
+    step("solid.box", **params)
+
+
+def cylinder(name, x, y, z0, z1, diameter, body, operation="join"):
+    step("solid.cylinder", name=name, diameter=diameter, height=z1 - z0, base=[x, y, z0], axis="Z",
+         operation=operation, targets=[body])
+
+
+def reference(name, x0, y0, z0, x1, y1, z1, colour, opacity=1.0):
+    box(name, x0, y0, z0, x1, y1, z1, name, "new")
+    step("appearance.assign", bodies=[name], color=colour, opacity=opacity)
+
+
+# --- what the cover has to fit around --------------------------------------------
+reference("Frame", -REBATE_W / 2 - WOOD, -REBATE_H / 2 - WOOD, Z_FRAME_BACK,
+          REBATE_W / 2 + WOOD, REBATE_H / 2 + WOOD, 0, "#c4a070")
+box("Recess", -REBATE_W / 2, -REBATE_H / 2, Z_FRAME_BACK - 1, REBATE_W / 2, REBATE_H / 2, 1, "Frame", "cut")
+reference("Plexiglass and mat", -REBATE_W / 2 + 0.5, -REBATE_H / 2 + 0.5, -FRONT_T,
+          REBATE_W / 2 - 0.5, REBATE_H / 2 - 0.5, 0, "#cfe2ec", 0.25)
+reference("Panel", -PANEL_W / 2, PANEL_Y0, -FRONT_T - PANEL_T, PANEL_W / 2, PANEL_Y0 + PANEL_H, -FRONT_T, "#8a8a88")
+reference("Picture area", -AA_W / 2, PANEL_Y0 + PANEL_H - AA_TOP - AA_H, -FRONT_T - 0.05,
+          AA_W / 2, PANEL_Y0 + PANEL_H - AA_TOP, -FRONT_T, "#ecebdf")
+reference("MDF back", -REBATE_W / 2 + 0.5, -REBATE_H / 2 + 0.5, Z_MDF_BACK,
+          REBATE_W / 2 - 0.5, REBATE_H / 2 - 0.5, -FRONT_T - PANEL_T, "#7a5a3c")
+reference("Driver board", BOARD_X0, BOARD_Y0, Z_FLOOR + BOARD_STANDOFF,
+          BOARD_X1, BOARD_Y1, Z_FLOOR + BOARD_STANDOFF + BOARD_T, "#1f5d3a")
+reference("Battery", BATT_X0, BATT_Y0, Z_FLOOR, BATT_X0 + BATT_L, BATT_Y0 + BATT_W, Z_FLOOR + BATT_T, "#b9bcc2")
+reference("USB socket", USB_X - USB_W / 2, -COVER_H / 2, Z_FLOOR,
+          USB_X + USB_W / 2, -COVER_H / 2 + USB_D, Z_FLOOR + USB_T, "#222222")
+
+# --- the cover ---------------------------------------------------------------------
+B = "Backing"
+box("Cover blank", -COVER_W / 2, -COVER_H / 2, Z_COVER_BACK, COVER_W / 2, COVER_H / 2, Z_FRAME_BACK, B, "new")
+mid = (Z_COVER_BACK + Z_FRAME_BACK) / 2
+step("solid.fillet", name="Round corners", body=B, radius=CORNER_R, tangent_chain=False,
+     edges=[[sx * COVER_W / 2, sy * COVER_H / 2, mid] for sx in (1, -1) for sy in (1, -1)])
+step("solid.chamfer", name="Back edge chamfer", body=B, distance=CHAMFER, edges=[[0, -COVER_H / 2, Z_COVER_BACK]])
+box("Cavity", -REBATE_W / 2 + 2, -REBATE_H / 2 + 2, Z_FLOOR, REBATE_W / 2 - 2, REBATE_H / 2 - 2, Z_FRAME_BACK + 1, B, "cut")
+
+# Spring bars: near each corner a thin bridge between two posts, with a bump
+# that presses the MDF. Printed back-down they need no support. The posts also
+# centre the cover in the recess.
+for sx in (1, -1):
+    x0 = REBATE_W / 2 - 6.5 if sx > 0 else -REBATE_W / 2 + 0.5
+    for sy in (1, -1):
+        for y in (95, 135):
+            box("Spring post", x0, sy * y - 3, Z_FLOOR, x0 + 6, sy * y + 3, Z_BAR_TOP, B)
+        ya = 92 if sy > 0 else -138
+        box("Spring bar", x0, ya, Z_BAR_TOP - 1, x0 + 6, ya + 46, Z_BAR_TOP, B)
+        box("Spring bump", x0, sy * 115 - 2.5, Z_BAR_TOP, x0 + 6, sy * 115 + 2.5, Z_MDF_BACK + PRELOAD, B)
+# End stops keep the cover from sliding up or down in the recess.
+for x in (-96, 76):
+    for sy in (1, -1):
+        y0 = REBATE_H / 2 - 4.5 if sy > 0 else -REBATE_H / 2 + 0.5
+        box("End stop", x, y0, Z_FLOOR, x + 20, y0 + 4, Z_FRAME_BACK + 3, B)
+
+# Driver board: a standoff with a peg under each of its four mounting holes.
+for across, along in BOARD_HOLES:
+    x, y = BOARD_X1 - along, BOARD_Y1 - across
+    cylinder("Board standoff", x, y, Z_FLOOR, Z_FLOOR + BOARD_STANDOFF, 6, B)
+    cylinder("Board peg", x, y, Z_FLOOR + BOARD_STANDOFF, Z_FLOOR + BOARD_STANDOFF + BOARD_T + 1.4, PEG_D, B)
+# Press-tabs: the buttons push sideways, so each gets a tongue cut into the back
+# wall with a 45-degree wedge inside. Pressing the tongue into the back drives
+# the wedge up past the plunger and pushes it in.
+plunger_z = Z_FLOOR + BOARD_STANDOFF - PLUNGER_BELOW
+for along in (BOARD_KEY1, BOARD_RESET):
+    xc = BOARD_X1 - along
+    y_tip = BOARD_Y1 + PLUNGER_OUT
+    yb = y_tip + 0.3 - (plunger_z - Z_FLOOR)   # the wedge clears the plunger by 0.3 mm at rest
+    yh = yb + 26                               # the tongue's hinge
+    wedge_top = Z_FLOOR + 5.0
+    box("Press-tab wedge", xc - 3, yb, Z_FLOOR, xc + 3, yb + 8, wedge_top, B)
+    step("solid.chamfer", name="Press-tab ramp", body=B, distance=4.9, tangent_chain=False, edges=[[xc, yb, wedge_top]])
+    box("Press-tab thinning", xc - 4, yb + 8.2, Z_COVER_BACK + TAB_T, xc + 4, yh, Z_FLOOR + 0.1, B, "cut")
+    for x0, x1, y0, y1 in ((xc - 5, xc - 4, yb - 1.2, yh), (xc + 4, xc + 5, yb - 1.2, yh), (xc - 5, xc + 5, yb - 1.2, yb - 0.2)):
+        box("Press-tab slot", x0, y0, Z_COVER_BACK - 1, x1, y1, Z_FLOOR + 1, B, "cut")
+# The power switch is only for shipping and storage: a small window for a pen tip.
+box("Switch window", BOARD_X1 - BOARD_SWITCH - 6, BOARD_Y1 + 0.4, Z_COVER_BACK - 1,
+    BOARD_X1 - BOARD_SWITCH + 6, BOARD_Y1 + 7, Z_FLOOR + 1, B, "cut")
+
+# Battery: low walls on four sides, open at the corners for the leads. Nothing presses on the cell.
+wall_top = Z_FLOOR + 6
+cx, cy = BATT_X0 + BATT_L / 2, BATT_Y0 + BATT_W / 2
+box("Battery wall", BATT_X0 - 2.1, cy - 17, Z_FLOOR, BATT_X0 - 0.5, cy + 17, wall_top, B)
+box("Battery wall", BATT_X0 + BATT_L + 0.5, cy - 17, Z_FLOOR, BATT_X0 + BATT_L + 2.1, cy + 17, wall_top, B)
+box("Battery wall", cx - 30, BATT_Y0 - 2.1, Z_FLOOR, cx + 30, BATT_Y0 - 0.5, wall_top, B)
+box("Battery wall", cx - 30, BATT_Y0 + BATT_W + 0.5, Z_FLOOR, cx + 30, BATT_Y0 + BATT_W + 2.1, wall_top, B)
+
+# USB-C panel socket: its bracket lies on the floor with the socket in the bottom edge.
+box("USB socket seat", USB_X - USB_W / 2 - 0.3, -COVER_H / 2 - 1, Z_FLOOR,
+    USB_X + USB_W / 2 + 0.3, -COVER_H / 2 + USB_D + 0.3, Z_FRAME_BACK + 1, B, "cut")
+for sx in (1, -1):
+    cylinder("USB screw pilot", USB_X + sx * USB_HOLES / 2, -COVER_H / 2 + USB_D / 2, Z_COVER_BACK - 1, Z_FLOOR + 1, 2.0, B, "cut")
+
+# Keyhole for a wall screw, and optional screws into the frame.
+cylinder("Keyhole head", 0, 118, Z_COVER_BACK - 1, Z_FLOOR + 1, 9, B, "cut")
+box("Keyhole slot", -2.3, 118, Z_COVER_BACK - 1, 2.3, 130, Z_FLOOR + 1, B, "cut")
+for sx in (1, -1):
+    for sy in (1, -1):
+        cylinder("Rim screw hole", sx * 111.5, sy * 100, Z_COVER_BACK - 1, Z_FRAME_BACK + 1, 3.4, B, "cut")
+        cylinder("Rim screw counterbore", sx * 111.5, sy * 100, Z_COVER_BACK - 1, Z_COVER_BACK + 3, 6.6, B, "cut")
+
+step("appearance.assign", bodies=[B], color="#3b3f46")
+step("solid.split_body", name="Split for the print bed", body=B, plane={"origin": [0, SEAM_Y, 0], "normal": [0, 1, 0]})
+step("body.rename", body=B, name="Backing top")
+step("body.rename", body=B + " (1)", name="Backing bottom")
+step("file.export_3mf", path="backing-top.3mf", bodies=["Backing top"], quality="fine")
+step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
+step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
+
+script = os.path.join(HERE, "backing.script.json")
+with open(script, "w") as f:
+    json.dump({"commands": steps}, f, indent=1)
+sys.exit(subprocess.call(["solidcraft-cli", "run", script, "--script-relative", "--save",
+                          os.path.join(HERE, "backing.sc"), "--quiet"]))

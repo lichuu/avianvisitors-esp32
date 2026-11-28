@@ -16,4 +16,8 @@ constexpr size_t FRAME_BYTES = WIDTH * HEIGHT / 2;
 // panel did not respond; the previous image then stays on the glass.
 bool show(const uint8_t *pixels);
 
+// Cuts the board's switched 3.3 V rail, which feeds the panel, and keeps it
+// off through deep sleep. The picture stays; show() turns the rail back on.
+void powerDown();
+
 }  // namespace el133uf1

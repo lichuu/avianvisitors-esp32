@@ -1,0 +1,5 @@
+*.bak
+.~*
+backing.script.json
+frame-backing.sc
+upstream-BirdPicBacking.step

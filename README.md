@@ -42,8 +42,9 @@ pack. It needs the 16 MB flash of the XIAO ESP32-S3 Plus.
 
 On first power-up the panel shows instructions and the frame becomes a Wi-Fi
 network called **Avian Frame**. Join it from a phone, pick the home network,
-enter a postal code, and save. Pressing reset twice within three seconds
-brings the setup page back.
+enter a postal code, and save. The KEY1 button (under the press-tab on the
+printed back) checks for birds at once; held for three seconds, or held while
+powering up, it brings the setup page back. Two quick resets do the same.
 
 A small line under the collage says when it was drawn ("as of Nov 27"). If
 the frame cannot reach its Wi-Fi or BirdWeather for three days it redraws the
@@ -125,6 +126,17 @@ sleeping frame has its radio off and cannot be reached, so it installs the
 build when it next wakes: within one poll interval, or at once if you press
 its reset button. Each build is tried once; a build that cannot join Wi-Fi
 needs a USB flash to recover.
+
+## Printed back
+
+`hardware/build_backing.py` builds the back cover with
+[SolidCraft](https://github.com/tangency-labs/solidcraft): a cover for the A4
+FLYJOE oak frame upstream's backing fits, with spring bars that hold the panel
+stack, pegs for the driver board, a battery pocket, a seat for a USB-C panel
+socket, and press-tabs over the board's side-push buttons. Every dimension is
+a number at the top of the script; it writes `backing.sc`, two `.3mf` halves
+and `backing.step`. Print in PETG, back face down, no supports. The values
+marked PROVISIONAL in the script have not been checked against the parts.
 
 ## Flashing
 

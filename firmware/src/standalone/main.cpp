@@ -5,14 +5,15 @@
 // panel; then deep sleep. Upstream's refresh rules apply (frame/display.py):
 // redraw on change or a daily heal, never in quiet hours, and keep the last
 // good picture through any failure. Setup is a page the frame serves on its
-// own Wi-Fi network: shown on first power-up, and again after a double press
-// of reset.
+// own Wi-Fi network: shown on first power-up, and again when the button on
+// the back is held. A short press of that button checks for birds at once.
 
 #include <Arduino.h>
 #include <Preferences.h>
 #include <WiFi.h>
 #include <collage.h>
 #include <esp_partition.h>
+#include <driver/rtc_io.h>
 #include <esp_sntp.h>
 
 #include "../el133uf1.h"
@@ -29,6 +30,10 @@ namespace {
 
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
 constexpr uint32_t DOUBLE_RESET_WINDOW_MS = 3000;
+// KEY1 on the EE02 board (the button nearest the USB socket): it shorts
+// GPIO 2 to ground. The cover's press-tab sits over it.
+constexpr gpio_num_t BUTTON = GPIO_NUM_2;
+constexpr uint32_t HOLD_FOR_SETUP_MS = 3000;
 constexpr int HEAL_HOURS = 24;
 // How long the frame may fail quietly before it says so on the picture.
 constexpr int64_t SILENT_FAILURE_SECONDS = 3 * 24 * 3600;
@@ -45,6 +50,11 @@ void deepSleep() {
   Serial.flush();
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
+  el133uf1::powerDown();
+  // The button wakes the frame too. Its pull-up has to stay on while asleep.
+  rtc_gpio_pullup_en(BUTTON);
+  rtc_gpio_pulldown_dis(BUTTON);
+  esp_sleep_enable_ext0_wakeup(BUTTON, 0);
   esp_sleep_enable_timer_wakeup(uint64_t(settings.pollMinutes) * 60 * 1000000ULL);
   esp_deep_sleep_start();
 }
@@ -70,6 +80,19 @@ bool doubleReset() {
   boot.putBool("armed", true);
   delay(DOUBLE_RESET_WINDOW_MS);
   boot.putBool("armed", false);
+  return false;
+}
+
+// True if the button is still down after HOLD_FOR_SETUP_MS: a request for
+// the setup page rather than a refresh.
+bool buttonHeld() {
+  rtc_gpio_deinit(BUTTON);
+  pinMode(BUTTON, INPUT_PULLUP);
+  uint32_t start = millis();
+  while (digitalRead(BUTTON) == LOW) {
+    if (millis() - start >= HOLD_FOR_SETUP_MS) return true;
+    delay(10);
+  }
   return false;
 }
 
@@ -205,7 +228,7 @@ void noteFailure(bool wifi) {
     strftime(day, sizeof day, " since %A", localtime(&start));
     when = day;
   }
-  String footer = wifi ? "Offline" + when + ". Press reset twice to reconnect."
+  String footer = wifi ? "Offline" + when + ". Hold the back button to reconnect."
                        : "No word from BirdWeather" + when + ".";
   String signature = state.getString("sig", "");
   uint32_t seed = state.getUInt("seed", 1);
@@ -236,7 +259,9 @@ bool connect(bool &networkTime) {
   return true;
 }
 
-void run() {
+// `redraw` draws the picture even if the birds have not changed, so a press
+// of the button always shows that something happened.
+void run(bool redraw) {
   bool networkTime = false;
   if (!connect(networkTime)) {
     Serial.println("wifi: could not connect");
@@ -264,9 +289,9 @@ void run() {
   state.putLong64("failSince", 0);
   state.putInt("failures", 0);
   // A picture carrying the offline note is stale the moment the frame is back.
-  bool changed = signature != state.getString("sig", "") || state.getBool("noted", false);
+  bool changed = redraw || signature != state.getString("sig", "") || state.getBool("noted", false);
   bool healDue = clockSet() && time(nullptr) - state.getLong64("refreshed", 0) >= HEAL_HOURS * 3600;
-  if (quietNow()) {
+  if (quietNow() && !redraw) {
     Serial.println("quiet hours; skip");
     return;
   }
@@ -305,9 +330,14 @@ void setup() {
     if (settings.complete() && connect(networkTime)) checkForUpdate(nullptr);
     deepSleep();
   }
-  bool woke = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
-  if ((!woke && doubleReset()) || !settings.complete()) setupMode();
-  if (settings.complete()) run();
+  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  bool pressed = cause == ESP_SLEEP_WAKEUP_EXT0;
+  bool powerUp = cause != ESP_SLEEP_WAKEUP_TIMER && !pressed;
+  // The button is also read at power-up, and two quick resets still work for
+  // a frame whose cover is off.
+  bool held = buttonHeld();
+  if (held || (powerUp && doubleReset()) || !settings.complete()) setupMode();
+  if (settings.complete()) run(pressed);
   deepSleep();
 }
 

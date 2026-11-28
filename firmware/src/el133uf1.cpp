@@ -1,6 +1,7 @@
 #include "el133uf1.h"
 
 #include <SPI.h>
+#include <driver/gpio.h>
 
 namespace el133uf1 {
 namespace {
@@ -13,7 +14,7 @@ constexpr int PIN_CS_RIGHT = 41;
 constexpr int PIN_DC = 10;
 constexpr int PIN_BUSY = 4;  // low while the panel is busy
 constexpr int PIN_RESET = 38;
-constexpr int PIN_ENABLE = 43;
+constexpr int PIN_ENABLE = 43;  // PWR_EN: high switches the 3.3 V rail on
 
 // The glass is two 600x1600 halves, each with its own controller. Setup
 // commands go to both or to the left one, which also runs the power supply.
@@ -57,6 +58,7 @@ bool waitReady(uint32_t timeoutMs) { return waitWhile(LOW, timeoutMs); }
 
 // Seeed's T133A01 init sequence.
 bool init() {
+  gpio_hold_dis(gpio_num_t(PIN_ENABLE));  // powerDown() pins it low through sleep
   pinMode(PIN_BUSY, INPUT);
   for (int pin : {PIN_ENABLE, PIN_CS_LEFT, PIN_CS_RIGHT, PIN_DC, PIN_RESET}) {
     pinMode(pin, OUTPUT);
@@ -129,6 +131,13 @@ bool show(const uint8_t *pixels) {
   waitReady(5000);
   command(LEFT, DSLP, {0xA5});
   return finished;
+}
+
+void powerDown() {
+  pinMode(PIN_ENABLE, OUTPUT);
+  digitalWrite(PIN_ENABLE, LOW);
+  gpio_hold_en(gpio_num_t(PIN_ENABLE));
+  gpio_deep_sleep_hold_en();
 }
 
 }  // namespace el133uf1

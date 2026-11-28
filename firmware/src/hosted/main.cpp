@@ -39,6 +39,7 @@ void sleepUntilNextPoll() {
   Serial.printf("sleeping %us\n", pollSeconds);
   Serial.flush();
   WiFi.disconnect(true);
+  el133uf1::powerDown();
   esp_sleep_enable_timer_wakeup(uint64_t(pollSeconds) * 1000000ULL);
   esp_deep_sleep_start();
 }
