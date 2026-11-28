@@ -351,7 +351,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/avian/api/"):
             name = url.path[len("/avian/api/"):]
             if name == "recording.php":
-                found = site.recording(urllib.parse.parse_qs(url.query).get("file", [""])[0])
+                found = site.recording(urllib.parse.parse_qs(url.query))
                 return self._ranged(found, [("Cache-Control", "public, max-age=86400")])
             try:
                 reply = site.api(name, url.query, self.client_address[0], self.headers)

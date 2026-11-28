@@ -270,9 +270,31 @@ class Site:
 
     # ---- recordings and static files ------------------------------------------
 
-    def recording(self, name):
-        """A detection's BirdWeather soundscape, relayed so the page can also
-        draw its spectrogram from the samples. Returns (content_type, bytes)."""
+    def recording(self, query):
+        """The soundscape a page asked for: by file on a species page, or by
+        species (optionally one detection) from a bird card, which gets that
+        species' most confident recording as it would upstream."""
+        name = query.get("file", [""])[0]
+        sci = query.get("sci", [""])[0]
+        if not name and sci:
+            detection = query.get("detection", [""])[0]
+            db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+            try:
+                row = None
+                if detection.isdigit():
+                    row = db.execute("SELECT File_Name FROM detections WHERE rowid = ? AND Sci_Name = ? "
+                                     "AND File_Name != ''", (int(detection), sci)).fetchone()
+                row = row or db.execute(
+                    "SELECT File_Name FROM detections WHERE Sci_Name = ? AND File_Name != '' "
+                    "ORDER BY Confidence DESC, Date DESC, Time DESC LIMIT 1", (sci,)).fetchone()
+            finally:
+                db.close()
+            name = row[0] if row else ""
+        return self._soundscape(name)
+
+    def _soundscape(self, name):
+        """Relayed from BirdWeather so the page can also draw the spectrogram
+        from the samples. Returns (content_type, bytes) or None."""
         if not re.fullmatch(r"soundscapes/[0-9]+/[A-Za-z0-9_.-]+\.(flac|mp3|wav|m4a|ogg)", name or ""):
             return None
         with self.media_lock:
