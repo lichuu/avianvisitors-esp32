@@ -44,6 +44,7 @@ MAX_GAIN = 4000
 ACTIONS = frozenset("_" + name for name in (
     "stats", "lifelist", "recent", "species", "timeseries", "firstseen", "calendar", "rhythm", "hourly"))
 # The site has no station owner signed in, so the admin menu has nothing to show.
+OVERLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overlay.html")
 HIDE_ADMIN = b"<style>#menuShell{display:none!important}</style></head>"
 STAMP = "%Y-%m-%d %H:%M:%S"
 
@@ -515,5 +516,6 @@ class Site:
         with open(full, "rb") as f:
             body = f.read()
         if base is FRONTEND and relative == "index.html":
-            body = body.replace(b"</head>", HIDE_ADMIN, 1)
+            with open(OVERLAY, "rb") as f:
+                body = body.replace(b"</head>", HIDE_ADMIN, 1).replace(b"</body>", f.read() + b"</body>", 1)
         return mimetypes.guess_type(full)[0] or "application/octet-stream", body

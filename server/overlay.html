@@ -1,0 +1,40 @@
+<!-- Added to upstream's page by website.py. Upstream has a light and a dark
+     theme and follows the system setting, but its only switch is in the admin
+     menu, which this site hides. This button sets upstream's own preference. -->
+<style>
+  #themeSwitch {
+    position: fixed; top: 22px; right: 28px; z-index: 40;
+    display: grid; place-items: center;
+    width: 36px; height: 36px; padding: 0;
+    border: 0; border-radius: 50%;
+    background: var(--paper-2); box-shadow: var(--recess);
+    color: var(--ink-soft); cursor: pointer;
+  }
+  #themeSwitch:hover { color: var(--ink); }
+  #themeSwitch:focus-visible { outline: 2px solid var(--ink-soft); outline-offset: 2px; }
+  #themeSwitch svg { width: 16px; height: 16px; }
+  :root[data-theme="dark"] #themeSwitch .to-dark,
+  :root:not([data-theme="dark"]) #themeSwitch .to-light { display: none; }
+  @media (max-width: 700px) { #themeSwitch { top: 14px; right: 14px; } }
+</style>
+<button id="themeSwitch" type="button">
+  <svg class="to-dark" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a.5.5 0 0 0-.7-.6 6.5 6.5 0 1 0 9 9 .5.5 0 0 0-.6-.7Z"/></svg>
+  <svg class="to-light" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1.1 1.1M11.9 11.9 13 13M3 13l1.1-1.1M11.9 4.1 13 3"/></svg>
+</button>
+<script>
+  (function () {
+    var KEY = 'bird:theme:v2';   // upstream's own preference key
+    var button = document.getElementById('themeSwitch');
+    function dark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
+    function label() { button.setAttribute('aria-label', dark() ? 'Switch to light theme' : 'Switch to dark theme'); }
+    button.addEventListener('click', function () {
+      try { localStorage.setItem(KEY, dark() ? 'light' : 'dark'); } catch (e) { return; }
+      // Upstream re-reads the preference and repaints on a storage event,
+      // which a browser only sends to other tabs.
+      window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
+      label();
+    });
+    new MutationObserver(label).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    label();
+  })();
+</script>
