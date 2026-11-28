@@ -12,6 +12,7 @@ sys.path.insert(0, os.environ.get("AVIAN_FRAME_DIR", "/opt/AvianVisitors/frame")
 import website  # noqa: E402
 
 ZONE = timezone(timedelta(hours=-5))
+STATION = 98765   # stands in for a BirdWeather station ID, which must never be served
 
 
 class WebsiteTest(unittest.TestCase):
@@ -22,17 +23,20 @@ class WebsiteTest(unittest.TestCase):
         db = self.site._db()
         with db:
             db.execute("DELETE FROM detections")
+            db.execute("DELETE FROM sqlite_sequence WHERE name = 'detections'")
             db.execute("DELETE FROM about")
+            self.site._put(db, "area", f"stationIds: [{STATION}]")
             self.site._put(db, "newest", self.now.isoformat())
             rows = [
-                (1, -10, "Cyanocitta cristata", "Blue Jay", 0.9, "soundscapes/1/a.flac"),
-                (2, -20, "Cyanocitta cristata", "Blue Jay", 0.7, "soundscapes/1/a.flac"),
-                (3, -30, "Corvus brachyrhynchos", "American Crow", 0.8, "soundscapes/1/b.flac"),
-                (4, -60 * 30, "Cygnus columbianus", "Tundra Swan", 0.6, ""),
+                (STATION * 1000 + 1, -10, "Cyanocitta cristata", "Blue Jay", 0.9, f"soundscapes/{STATION}/{STATION}-a.flac"),
+                (STATION * 1000 + 2, -20, "Cyanocitta cristata", "Blue Jay", 0.7, f"soundscapes/{STATION}/{STATION}-a.flac"),
+                (STATION * 1000 + 3, -30, "Corvus brachyrhynchos", "American Crow", 0.8, f"soundscapes/{STATION}/{STATION}-b.flac"),
+                (STATION * 1000 + 4, -60 * 30, "Cygnus columbianus", "Tundra Swan", 0.6, ""),
             ]
             for ident, minutes, sci, com, confidence, file in rows:
                 at = self.now + timedelta(minutes=minutes)
-                db.execute("INSERT INTO detections VALUES(?, ?, ?, ?, ?, ?, ?)",
+                db.execute("INSERT INTO detections(bw, day, time, sci, com, confidence, clip) "
+                           "VALUES(?, ?, ?, ?, ?, ?, ?)",
                            (ident, at.strftime("%Y-%m-%d"), at.strftime("%H:%M:%S"), sci, com, confidence, file))
             db.execute("INSERT INTO about VALUES(?, ?, ?)",
                        ("Cyanocitta cristata", '{"paragraphs": ["A jay."]}', int(self.now.timestamp())))
@@ -47,7 +51,7 @@ class WebsiteTest(unittest.TestCase):
         hour = self.ask("recent", hours=1)
         self.assertEqual([(b["com"], b["n"]) for b in hour["species"]], [("Blue Jay", 2), ("American Crow", 1)])
         jay = hour["species"][0]
-        self.assertEqual((jay["top_file"], jay["detection_id"], jay["best_conf"]), ("soundscapes/1/a.flac", 1, 0.9))
+        self.assertEqual((jay["top_file"], jay["detection_id"], jay["best_conf"]), ("1.flac", 1, 0.9))
         self.assertEqual(set(hour) >= {"hours", "date", "anchor", "window_start", "site_name", "educator_scope", "as_of"}, True)
         self.assertEqual(len(self.ask("recent", hours=168)["species"]), 3)
         self.assertIsNone(self.ask("recent", hours=1000000)["window_start"])
@@ -78,6 +82,16 @@ class WebsiteTest(unittest.TestCase):
         hourly = self.ask("hourly")
         self.assertEqual(sum(s["total"] for s in hourly["species"]), self.ask("stats")["today"]["detections"])
 
+    def test_nothing_served_names_the_station(self):
+        import json
+        answers = [self.ask(action, **query) for action, query in (
+            ("stats", {}), ("lifelist", {}), ("recent", {"hours": 1000000}), ("timeseries", {}), ("firstseen", {}),
+            ("calendar", {}), ("rhythm", {}), ("hourly", {}), ("species", {"sci": "Cyanocitta cristata"}),
+            ("species", {"sci": "Cygnus columbianus"}))]
+        self.assertNotIn(str(STATION), json.dumps(answers))
+        swan = answers[-1]["detections"][0]
+        self.assertEqual(swan["file"], "")  # no clip, so nothing to ask for
+
     def test_bad_requests(self):
         self.assertEqual(self.site.api("birdnet-api.php", {"action": ["db"]})[0], 404)
         self.assertEqual(self.site.api("birdnet-api.php", {"action": ["_db"]})[0], 404)
@@ -93,7 +107,8 @@ class WebsiteTest(unittest.TestCase):
         self.assertIsNone(self.site.cutout({"sci": ["../../etc/passwd"]}))
 
     def test_recording_names_are_checked(self):
-        for name in ("../../etc/passwd", "soundscapes/1/../../x.flac", "http://example.com/a.flac", ""):
+        for name in ("../../etc/passwd", f"soundscapes/{STATION}/{STATION}-a.flac", "http://example.com/a.flac",
+                     "4.flac", "999.flac", ""):
             self.assertIsNone(self.site.recording({"file": [name]}))
 
     def test_files_stay_inside_their_folders(self):

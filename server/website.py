@@ -48,10 +48,14 @@ OVERLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overlay.html
 HIDE_ADMIN = b"<style>#menuShell{display:none!important}</style></head>"
 STAMP = "%Y-%m-%d %H:%M:%S"
 
+# Nothing BirdWeather calls a thing leaves this server: its detection IDs and
+# clip paths name the station, and the station has an address. Pages get the
+# local `id` instead, and ask for a clip as "<id>.flac".
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS detections (
-  id INTEGER PRIMARY KEY, day TEXT NOT NULL, time TEXT NOT NULL, sci TEXT NOT NULL,
-  com TEXT NOT NULL, confidence REAL, file TEXT NOT NULL);
+  id INTEGER PRIMARY KEY AUTOINCREMENT, bw INTEGER NOT NULL UNIQUE, day TEXT NOT NULL, time TEXT NOT NULL,
+  sci TEXT NOT NULL, com TEXT NOT NULL, confidence REAL, clip TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS detections_when ON detections (day, time);
 CREATE INDEX IF NOT EXISTS detections_sci ON detections (sci, day, time);
 CREATE TABLE IF NOT EXISTS about (sci TEXT PRIMARY KEY, body TEXT NOT NULL, fetched INTEGER NOT NULL);
@@ -154,6 +158,10 @@ class Site:
         os.makedirs(os.path.dirname(DB), exist_ok=True)
         db = sqlite3.connect(DB, timeout=30)
         db.row_factory = sqlite3.Row
+        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+            # An older layout: start over and read BirdWeather again.
+            db.executescript("DROP TABLE IF EXISTS detections; DROP TABLE IF EXISTS bw_ingest; "
+                             f"PRAGMA user_version = {SCHEMA_VERSION};")
         db.executescript(SCHEMA)
         return db
 
@@ -206,7 +214,9 @@ class Site:
                                  species.get("commonName") or sci, node.get("confidence"),
                                  url[len(MEDIA):] if url.startswith(MEDIA) else ""))
                 with db:
-                    cursor = db.executemany("INSERT OR IGNORE INTO detections VALUES(?, ?, ?, ?, ?, ?, ?)", rows)
+                    cursor = db.executemany(
+                        "INSERT OR IGNORE INTO detections(bw, day, time, sci, com, confidence, clip) "
+                        "VALUES(?, ?, ?, ?, ?, ?, ?)", rows)
                     added += cursor.rowcount
                     if newest:
                         self._put(db, "newest", newest)
@@ -341,9 +351,10 @@ class Site:
             "GROUP BY sci ORDER BY last_seen DESC", (start, anchor))]
         for row in rows:
             best = db.execute(
-                "SELECT id, file, day, time FROM detections WHERE sci = ? AND day||' '||time > ? "
+                "SELECT id, clip, day, time FROM detections WHERE sci = ? AND day||' '||time > ? "
                 "AND day||' '||time <= ? ORDER BY confidence DESC LIMIT 1", (row["sci"], start, anchor)).fetchone()
-            row.update(top_file=best["file"] or None, detection_id=best["id"], top_at=f"{best['day']} {best['time']}")
+            row.update(top_file=f"{best['id']}.flac" if best["clip"] else None, detection_id=best["id"],
+                       top_at=f"{best['day']} {best['time']}")
         return {"hours": hours, "date": when["date"], "station_date": when["today"], "is_today": when["is_today"],
                 "anchor": anchor, "reset_at_midnight": False, "midnight_clamped": False,
                 "window_start": start or None, "species": rows, "site_name": self.name}
@@ -354,7 +365,8 @@ class Site:
             return {"error": "sci= required"}
         limit, offset = self._number(query, "limit", 500, 1, 1000), self._number(query, "offset", 0, 0, 10**9)
         found = [dict(r) for r in db.execute(
-            "SELECT id AS detection_id, day AS d, time AS t, file, confidence AS conf FROM detections "
+            "SELECT id AS detection_id, day AS d, time AS t, "
+            "CASE WHEN clip = '' THEN '' ELSE id || '.flac' END AS file, confidence AS conf FROM detections "
             "WHERE sci = ? ORDER BY day DESC, time DESC LIMIT ? OFFSET ?", (sci, limit, offset))]
         summary = db.execute(
             "SELECT com, COUNT(*) AS total, MIN(day||' '||time) AS first_seen, MAX(day||' '||time) AS last_seen, "
@@ -467,20 +479,24 @@ class Site:
         ?sci= that species' clip (the ?detection= given, else its most
         confident). Relayed from BirdWeather and brought up to a normal level.
         Returns (content_type, bytes) or None."""
-        name = query.get("file", [""])[0]
+        asked = re.fullmatch(r"([0-9]{1,15})\.flac", query.get("file", [""])[0])
         sci = query.get("sci", [""])[0]
-        if not name and sci:
-            detection = query.get("detection", [""])[0]
-            db = self._db()
-            try:
+        detection = query.get("detection", [""])[0]
+        db = self._db()
+        try:
+            if asked:
+                row = db.execute("SELECT clip FROM detections WHERE id = ?", (int(asked.group(1)),)).fetchone()
+            elif sci:
                 row = db.execute(
-                    "SELECT file FROM detections WHERE sci = ? AND file != '' "
+                    "SELECT clip FROM detections WHERE sci = ? AND clip != '' "
                     "ORDER BY id = ? DESC, confidence DESC, day DESC, time DESC LIMIT 1",
                     (sci, int(detection) if detection.isdigit() else -1)).fetchone()
-            finally:
-                db.close()
-            name = row["file"] if row else ""
-        if not re.fullmatch(r"soundscapes/[0-9]+/[A-Za-z0-9_.-]+\.(flac|mp3|wav|m4a|ogg)", name or ""):
+            else:
+                row = None
+        finally:
+            db.close()
+        name = row["clip"] if row else ""
+        if not re.fullmatch(r"soundscapes/[0-9]+/[A-Za-z0-9_.-]+\.(flac|mp3|wav|m4a|ogg)", name):
             return None
         with self.media_lock:
             hit = self.media_cache.get(name)
