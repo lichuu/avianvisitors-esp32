@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>USB socket measurements</title>
+<style>
+  :root { --paper: #efece0; --ink: #1a1a1c; --soft: #6d6a5e; --line: #d3cfbf; --card: #f7f5ec; --red: #a53c38; --green: #3a6e48; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; display: grid; grid-template-columns: 1fr 380px; gap: 32px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  header { grid-column: 1 / -1; }
+  header p { margin: 0; font: italic 15px Georgia, serif; color: var(--red); letter-spacing: .08em; }
+  h1 { margin: 0 0 4px; font: 700 26px Georgia, serif; letter-spacing: .08em; text-transform: uppercase; }
+  header p.lede { margin: 0; color: var(--soft); max-width: 72ch; font: 15px/1.45 system-ui, sans-serif; letter-spacing: 0; }
+  h2 { margin: 22px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); font: 700 13px Georgia, serif; letter-spacing: .12em; text-transform: uppercase; }
+  h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .field { display: grid; grid-template-columns: 26px 1fr 96px; gap: 8px; align-items: center; margin-bottom: 7px; }
+  .field b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--red); color: #fff; font-size: 12px; }
+  .field span small { display: block; color: var(--soft); font-size: 12px; line-height: 1.25; }
+  input, select { width: 100%; padding: 6px 8px; font: inherit; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+  input { text-align: right; }
+  input.guess { background: #fff7e0; border-color: #d9b860; }
+  input:placeholder-shown { background: #fdeceb; border-color: #d9a09c; }
+  .choice { display: grid; grid-template-columns: 1fr 190px; gap: 8px; align-items: center; margin-bottom: 7px; }
+  .key { font-size: 12px; color: var(--soft); margin: 10px 0 0; }
+  .key i { display: inline-block; width: 12px; height: 12px; border: 1px solid; vertical-align: -2px; margin: 0 4px 0 10px; }
+  svg { width: 100%; height: auto; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+  svg text { font: 11px system-ui, sans-serif; fill: var(--ink); }
+  svg .dim { stroke: var(--red); stroke-width: 1; fill: none; }
+  svg .note { fill: var(--soft); }
+  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  td { padding: 5px 0; border-bottom: 1px solid var(--line); }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ok { color: var(--green); font-weight: 600; } .bad { color: var(--red); font-weight: 600; }
+  textarea { width: 100%; height: 190px; font: 12px ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  button { font: inherit; margin-top: 8px; padding: 8px 16px; border: 0; border-radius: 4px; background: var(--ink); color: var(--paper); cursor: pointer; }
+</style>
+
+<main>
+  <header>
+    <p>Avian Visitors</p>
+    <h1>USB socket measurements</h1>
+    <p class="lede">Lay the socket block flat on the table, the way it will lie inside the cover, with the USB-C opening
+      facing you. The two drawings follow the numbers on the right. Yours may be shaped a little differently; the letters
+      still mean the same thing. Measure the block only, not the cable.</p>
+  </header>
+
+  <section>
+    <svg id="drawing" viewBox="0 0 760 520" role="img" aria-label="The USB socket block seen from above and from the front"></svg>
+    <h2>What the numbers say</h2>
+    <table id="checks"></table>
+    <h2>Send these back</h2>
+    <textarea id="out" readonly></textarea>
+    <button id="copy" type="button">Copy</button> <span id="copied" class="ok" hidden>Copied</span>
+  </section>
+
+  <form id="form">
+    <h2>The one that matters most</h2>
+    <div id="main"></div>
+    <h2>Outline</h2>
+    <div id="outline"></div>
+    <h2>Screw holes</h2>
+    <div id="holes"></div>
+    <h2>Socket and cable</h2>
+    <div id="socket"></div>
+    <h2>No measuring needed</h2>
+    <label class="choice"><span>The screw holes are</span>
+      <select name="threads"><option value="">?</option><option>plain</option><option>threaded</option></select></label>
+    <label class="choice"><span>Screws came with it</span>
+      <select name="screws"><option value="">?</option><option>yes</option><option>no</option></select></label>
+    <label class="choice"><span>The cable leaves the block</span>
+      <select name="exit"><option value="">?</option><option>straight out the back</option><option>at a right angle</option></select></label>
+    <p class="key"><i style="background:#fff;border-color:var(--line)"></i>measured
+      <i style="background:#fff7e0;border-color:#d9b860"></i>from the listing, please confirm
+      <i style="background:#fdeceb;border-color:#d9a09c"></i>not measured yet</p>
+  </form>
+</main>
+
+<script>
+// letter, key, label, hint, value ('' = not measured yet), from the listing?
+const FIELDS = {
+  main: [
+    ['A', 'thickness', 'Thickness', 'table to the top of the block, at its tallest', ''],
+  ],
+  outline: [
+    ['B', 'block_length', 'Length', 'end to end, ears included', 37, true],
+    ['C', 'depth', 'Depth', 'front face to the back, where the cable starts', 17, true],
+  ],
+  holes: [
+    ['D', 'hole_spacing', 'Hole spacing', 'centre to centre', 28, true],
+    ['E', 'hole_diameter', 'Hole diameter', '', ''],
+  ],
+  socket: [
+    ['F', 'opening_height', 'USB-C opening height', 'table to the middle of the opening', ''],
+    ['G', 'nose', 'Nose', 'how far the socket sticks out past the front face; 0 if flush', ''],
+    ['H', 'stiff_cable', 'Stiff part of the cable', 'from the back of the block to where the cable can bend', ''],
+  ],
+};
+const COVER = { free: 7, depth: 10, wall: 3 };   // the printed cover: room inside, its thickness, its back wall
+
+const form = document.getElementById('form');
+for (const [group, rows] of Object.entries(FIELDS)) {
+  document.getElementById(group).innerHTML = rows.map(([letter, key, label, hint, value, listed]) =>
+    `<label class="field"><b>${letter}</b><span>${label}<small>${hint}</small></span>` +
+    `<input type="number" step="0.05" min="0" name="${key}" value="${value}" placeholder="?" ${listed ? 'class="guess"' : ''}></label>`).join('');
+}
+const num = key => { const v = form.elements[key].value; return v === '' ? null : Number(v); };
+const fmt = v => v === null || Number.isNaN(v) ? '?' : (Math.round(v * 100) / 100) + ' mm';
+const need = letter => `<span class="bad">need ${letter}</span>`;
+
+function update() {
+  const v = Object.fromEntries(Object.values(FIELDS).flat().map(([, key]) => [key, num(key)]));
+  const spare = v.thickness === null ? null : COVER.free - v.thickness;
+  const rows = [
+    ['Room inside the cover', fmt(COVER.free)],
+    ['Block thickness against that room', spare === null ? need('A')
+      : spare >= 0.3 ? `<span class="ok">fits, ${fmt(spare)} spare</span>`
+      : `<span class="bad">needs a ${fmt(0.3 - spare)} bump in the cover</span>`],
+    ['Holes sit inside the ears', v.hole_diameter === null ? need('E')
+      : v.hole_spacing + v.hole_diameter + 2 <= v.block_length ? '<span class="ok">yes</span>' : '<span class="bad">check B and D</span>'],
+    ['Opening in the cover wall for the socket', v.opening_height === null ? need('F') : `centred ${fmt(v.opening_height)} above the cover floor`],
+    ['Space behind the block before the cable turns', v.stiff_cable === null ? need('H') : fmt(v.depth + v.stiff_cable) + ' from the wall'],
+  ];
+  document.getElementById('checks').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  const choices = ['threads', 'screws', 'exit'].map(name => `${name} = ${form.elements[name].value || '?'}`);
+  document.getElementById('out').value =
+    Object.entries(v).map(([k, x]) => `${k} = ${x === null ? '?' : x}`).concat(choices).join('\n');
+  draw(v);
+}
+
+// Two views, both to the same scale. Unmeasured sizes are drawn at a guess, dashed.
+function draw(v) {
+  const S = 11;
+  const g = (value, guess) => value === null ? guess : value;
+  const L = g(v.block_length, 37), Dp = g(v.depth, 17), T = g(v.thickness, 7), hs = g(v.hole_spacing, 28), hd = g(v.hole_diameter, 3);
+  const nose = g(v.nose, 1.5), oh = g(v.opening_height, T / 2), stiff = g(v.stiff_cable, 12);
+  const dash = value => value === null ? 'stroke-dasharray="5 4"' : '';
+  const p = [];
+  const badge = (X, Y, letter) => p.push(`<circle cx="${X}" cy="${Y}" r="9" fill="#a53c38"/><text x="${X}" y="${Y + 4}" text-anchor="middle" style="fill:#fff;font-weight:700">${letter}</text>`);
+  const hdim = (x0, x1, Y, letter) => { p.push(`<path class="dim" d="M${x0},${Y - 4} V${Y + 4} M${x0},${Y} H${x1} M${x1},${Y - 4} V${Y + 4}"/>`); badge((x0 + x1) / 2, Y, letter); };
+  const vdim = (X, y0, y1, letter) => { p.push(`<path class="dim" d="M${X - 4},${y0} H${X + 4} M${X},${y0} V${y1} M${X - 4},${y1} H${X + 4}"/>`); badge(X, (y0 + y1) / 2, letter); };
+
+  // From above: front face at the bottom, cable leaving at the top.
+  const cx = 380, front = 300, back = front - Dp * S, left = cx - L * S / 2, right = cx + L * S / 2;
+  p.push(`<text x="40" y="34" style="font-weight:700">From above</text><text x="40" y="50" class="note">the USB-C opening faces you; the cable leaves at the top</text>`);
+  p.push(`<rect x="${cx - 26}" y="${back - stiff * S}" width="52" height="${stiff * S}" fill="#c9c6ba" stroke="#1a1a1c" ${dash(v.stiff_cable)}/>`);
+  p.push(`<path d="M${cx - 16},${back - stiff * S} q0,-26 34,-34" fill="none" stroke="#1a1a1c" stroke-width="14" stroke-linecap="round" opacity=".25"/>`);
+  p.push(`<rect x="${left}" y="${back}" width="${L * S}" height="${Dp * S}" rx="8" fill="#dcd8ca" stroke="#1a1a1c" ${dash(v.depth)}/>`);
+  p.push(`<rect x="${cx - 50}" y="${front}" width="100" height="${nose * S}" fill="#8a8a88" stroke="#1a1a1c" ${dash(v.nose)}/>`);
+  for (const side of [-1, 1]) p.push(`<circle cx="${cx + side * hs * S / 2}" cy="${(front + back) / 2}" r="${hd * S / 2}" fill="#f7f5ec" stroke="#1a1a1c" ${dash(v.hole_diameter)}/>`);
+  hdim(left, right, front + nose * S + 30, 'B');
+  vdim(left - 26, back, front, 'C');
+  hdim(cx - hs * S / 2, cx + hs * S / 2, (front + back) / 2 - hd * S / 2 - 18, 'D');
+  hdim(cx + hs * S / 2 - hd * S / 2, cx + hs * S / 2 + hd * S / 2, (front + back) / 2 + hd * S / 2 + 18, 'E');
+  vdim(right + 26, front, front + nose * S, 'G');
+  vdim(cx + 60, back - stiff * S, back, 'H');
+  p.push(`<text x="${cx}" y="${front + nose * S + 58}" text-anchor="middle" class="note">front face (shows through the cover's edge)</text>`);
+
+  // From the front: the block on the table, as it will lie on the cover's floor.
+  const table = 478, top = table - T * S;
+  p.push(`<text x="40" y="${table - COVER.free * S - 34}" style="font-weight:700">From the front</text>`);
+  p.push(`<line x1="${left - 60}" y1="${table}" x2="${right + 60}" y2="${table}" stroke="#1a1a1c" stroke-width="2"/><text x="${right + 64}" y="${table + 4}" class="note">table</text>`);
+  p.push(`<line x1="${left - 60}" y1="${table - COVER.free * S}" x2="${right + 60}" y2="${table - COVER.free * S}" stroke="#3a6e48" stroke-dasharray="8 5"/>` +
+         `<text x="${right + 64}" y="${table - COVER.free * S + 4}" fill="#3a6e48" style="fill:#3a6e48">7 mm: the room inside the cover</text>`);
+  p.push(`<rect x="${left}" y="${top}" width="${L * S}" height="${T * S}" rx="4" fill="#dcd8ca" stroke="#1a1a1c" ${dash(v.thickness)}/>`);
+  p.push(`<rect x="${cx - 46}" y="${table - oh * S - 14}" width="92" height="28" rx="14" fill="#1a1a1c" ${v.opening_height === null ? 'opacity=".45"' : ''}/>`);
+  vdim(left - 26, top, table, 'A');
+  vdim(cx + 80, table - oh * S, table, 'F');
+  document.getElementById('drawing').innerHTML = p.join('');
+}
+
+form.addEventListener('input', update);
+document.getElementById('copy').addEventListener('click', async () => {
+  await navigator.clipboard.writeText(document.getElementById('out').value);
+  document.getElementById('copied').hidden = false;
+  setTimeout(() => document.getElementById('copied').hidden = true, 1500);
+});
+update();
+</script>
+</html>
