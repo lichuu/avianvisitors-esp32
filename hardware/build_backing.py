@@ -69,9 +69,17 @@ PEG_D = 2.2
 
 # --- the battery (7565121 pouch cell) and the USB-C panel socket --------------------
 BATT_L, BATT_W, BATT_T = 123.0, 65.0, 7.5
-USB_W, USB_D, USB_HOLES = 37.0, 17.0, 28.0   # bracket length, depth, screw spacing
-USB_T = 7.5                          # PROVISIONAL: bracket thickness, not on the listing
-USB_X = 45.0                         # bracket centre along the bottom edge
+# A panel-mount extension: a 25 x 8 mm flange with two threaded M3 inserts, the
+# socket in its face, and the body and cable going straight back (34.5 mm in
+# all). Its other end is a side-bend plug for the board. From the listing's drawing.
+USB_FLANGE_W, USB_FLANGE_H = 25.0, 8.0
+USB_LEN = 34.5                       # flange face to the end of the strain relief
+# PROVISIONAL, scaled off the listing's pictures; measure when the cable arrives:
+USB_FLANGE_T = 6.0                   # flange thickness
+USB_BODY_W = 12.5                    # the body behind the flange
+USB_HOLES = 16.5                     # screw spacing (the holes are slots, +/- 0.8)
+USB_PANEL = 1.6                      # wall left in front of the flange; the screws clamp through it
+USB_X = 85.0                         # along the bottom edge, clear of the panel's ribbon
 
 # --- derived ---------------------------------------------------------------------
 Z_FRAME_BACK = -REBATE_D
@@ -137,8 +145,12 @@ reference("MDF back", -REBATE_W / 2 + 0.5, -REBATE_H / 2 + 0.5, Z_MDF_BACK,
 reference("Driver board", BOARD_X0, BOARD_Y0, Z_FLOOR + BOARD_STANDOFF,
           BOARD_X1, BOARD_Y1, Z_FLOOR + BOARD_STANDOFF + BOARD_T, "#1f5d3a")
 reference("Battery", BATT_X0, BATT_Y0, Z_FLOOR, BATT_X0 + BATT_L, BATT_Y0 + BATT_W, Z_FLOOR + BATT_T, "#b9bcc2")
-reference("USB socket", USB_X - USB_W / 2, -COVER_H / 2, Z_FLOOR,
-          USB_X + USB_W / 2, -COVER_H / 2 + USB_D, Z_FLOOR + USB_T, "#222222")
+USB_Z0 = Z_COVER_BACK + 1.6                  # underside of the socket; 0.4 mm short of the wood on top
+USB_Y0 = -COVER_H / 2 + USB_PANEL            # the flange's face
+reference("USB socket", USB_X - USB_FLANGE_W / 2, USB_Y0, USB_Z0,
+          USB_X + USB_FLANGE_W / 2, USB_Y0 + USB_FLANGE_T, USB_Z0 + USB_FLANGE_H, "#222222")
+box("USB socket body", USB_X - USB_BODY_W / 2, USB_Y0 + USB_FLANGE_T, USB_Z0,
+    USB_X + USB_BODY_W / 2, USB_Y0 + USB_LEN, USB_Z0 + USB_FLANGE_H, "USB socket")
 
 # --- the cover ---------------------------------------------------------------------
 B = "Backing"
@@ -222,11 +234,21 @@ box("Battery wall", BATT_X0 + BATT_L + 0.5, cy - 17, Z_FLOOR, BATT_X0 + BATT_L +
 box("Battery wall", cx - 30, BATT_Y0 - 2.1, Z_FLOOR, cx + 30, BATT_Y0 - 0.5, wall_top, B)
 box("Battery wall", cx - 30, BATT_Y0 + BATT_W + 0.5, Z_FLOOR, cx + 30, BATT_Y0 + BATT_W + 2.1, wall_top, B)
 
-# USB-C panel socket: its bracket lies on the floor with the socket in the bottom edge.
-box("USB socket seat", USB_X - USB_W / 2 - 0.3, -COVER_H / 2 - 1, Z_FLOOR,
-    USB_X + USB_W / 2 + 0.3, -COVER_H / 2 + USB_D + 0.3, Z_FRAME_BACK + 1, B, "cut")
+# USB-C socket in the bottom edge, so the frame charges without leaving the wall.
+# The flange sits in a pocket behind a thin wall and two screws from outside
+# pull it against that wall. Every cut is open towards the frame, so the cable
+# drops in and nothing needs support; the back of the wood closes it over.
+top = Z_FRAME_BACK + 1
+y_out = -COVER_H / 2
+box("USB plug opening", USB_X - 6.5, y_out - 1, USB_Z0 + 0.5, USB_X + 6.5, USB_Y0 + 0.1, top, B, "cut")
+box("USB flange pocket", USB_X - USB_FLANGE_W / 2 - 0.25, USB_Y0, USB_Z0 - 0.15,
+    USB_X + USB_FLANGE_W / 2 + 0.25, USB_Y0 + USB_FLANGE_T + 0.4, top, B, "cut")
+# The body is 1.4 mm deeper than the cavity floor, so its channel runs on into the floor.
+box("USB body channel", USB_X - USB_BODY_W / 2 - 0.5, USB_Y0 + USB_FLANGE_T, USB_Z0 - 0.15,
+    USB_X + USB_BODY_W / 2 + 0.5, USB_Y0 + USB_LEN + 2, top, B, "cut")
 for sx in (1, -1):
-    cylinder("USB screw pilot", USB_X + sx * USB_HOLES / 2, -COVER_H / 2 + USB_D / 2, Z_COVER_BACK - 1, Z_FLOOR + 1, 2.0, B, "cut")
+    xc, zc = USB_X + sx * USB_HOLES / 2, USB_Z0 + USB_FLANGE_H / 2
+    box("USB screw slot", xc - 2.5, y_out - 1, zc - 1.7, xc + 2.5, USB_Y0 + 0.1, zc + 1.7, B, "cut")
 
 # Keyhole for a wall screw, and optional screws into the frame.
 cylinder("Keyhole head", 0, 118, Z_COVER_BACK - 1, Z_FLOOR + 1, 9, B, "cut")
