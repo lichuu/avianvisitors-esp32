@@ -41,13 +41,13 @@
   <header>
     <p>Avian Visitors</p>
     <h1>USB socket measurements</h1>
-    <p class="lede">Lay the socket block flat on the table, the way it will lie inside the cover, with the USB-C opening
-      facing you. The two drawings follow the numbers on the right. Yours may be shaped a little differently; the letters
-      still mean the same thing. Measure the block only, not the cable.</p>
+    <p class="lede">A flange-mount socket: a flat plate with two screw ears, the USB-C opening in the middle, and the body
+      and cable going straight back behind it. The two drawings follow the numbers on the right. Measure the plate and the
+      moulded body, not the cable.</p>
   </header>
 
   <section>
-    <svg id="drawing" viewBox="0 0 760 520" role="img" aria-label="The USB socket block seen from above and from the front"></svg>
+    <svg id="drawing" viewBox="0 0 760 520" role="img" aria-label="The USB socket seen face-on and from the side"></svg>
     <h2>What the numbers say</h2>
     <table id="checks"></table>
     <h2>Send these back</h2>
@@ -56,21 +56,19 @@
   </section>
 
   <form id="form">
-    <h2>The one that matters most</h2>
-    <div id="main"></div>
-    <h2>Outline</h2>
-    <div id="outline"></div>
+    <h2>The plate</h2>
+    <div id="plate"></div>
     <h2>Screw holes</h2>
     <div id="holes"></div>
-    <h2>Socket and cable</h2>
-    <div id="socket"></div>
+    <h2>The body behind the plate</h2>
+    <div id="body"></div>
     <h2>No measuring needed</h2>
     <label class="choice"><span>The screw holes are</span>
       <select name="threads"><option value="">?</option><option>plain</option><option>threaded</option></select></label>
     <label class="choice"><span>Screws came with it</span>
       <select name="screws"><option value="">?</option><option>yes</option><option>no</option></select></label>
     <label class="choice"><span>The cable leaves the block</span>
-      <select name="exit"><option value="">?</option><option>straight out the back</option><option>at a right angle</option></select></label>
+      <select name="exit"><option value="">?</option><option selected>straight out the back</option><option>at a right angle</option></select></label>
     <p class="key"><i style="background:#fff;border-color:var(--line)"></i>measured
       <i style="background:#fff7e0;border-color:#d9b860"></i>from the listing, please confirm
       <i style="background:#fdeceb;border-color:#d9a09c"></i>not measured yet</p>
@@ -80,21 +78,20 @@
 <script>
 // letter, key, label, hint, value ('' = not measured yet), from the listing?
 const FIELDS = {
-  main: [
-    ['A', 'thickness', 'Thickness', 'table to the top of the block, at its tallest', ''],
-  ],
-  outline: [
-    ['B', 'block_length', 'Length', 'end to end, ears included', 37, true],
-    ['C', 'depth', 'Depth', 'front face to the back, where the cable starts', 17, true],
+  plate: [
+    ['A', 'plate_long', 'Plate, long way', 'tip of one ear to the tip of the other', 37, true],
+    ['B', 'plate_short', 'Plate, short way', 'across the middle, where the opening is', 17, true],
+    ['C', 'plate_thickness', 'Plate thickness', 'the flat plate only', ''],
   ],
   holes: [
     ['D', 'hole_spacing', 'Hole spacing', 'centre to centre', 28, true],
     ['E', 'hole_diameter', 'Hole diameter', '', ''],
   ],
-  socket: [
-    ['F', 'opening_height', 'USB-C opening height', 'table to the middle of the opening', ''],
-    ['G', 'nose', 'Nose', 'how far the socket sticks out past the front face; 0 if flush', ''],
-    ['H', 'stiff_cable', 'Stiff part of the cable', 'from the back of the block to where the cable can bend', ''],
+  body: [
+    ['F', 'body_long', 'Body, same way as A', 'the moulded part right behind the plate', ''],
+    ['G', 'body_short', 'Body, same way as B', 'this is the one that has to fit inside the cover', ''],
+    ['H', 'body_length', 'Body length', 'back of the plate to where the round cable starts', ''],
+    ['J', 'stiff_cable', 'Stiff part of the cable', 'from the body to where the cable can bend', ''],
   ],
 };
 const COVER = { free: 7, depth: 10, wall: 3 };   // the printed cover: room inside, its thickness, its back wall
@@ -111,16 +108,20 @@ const need = letter => `<span class="bad">need ${letter}</span>`;
 
 function update() {
   const v = Object.fromEntries(Object.values(FIELDS).flat().map(([, key]) => [key, num(key)]));
-  const spare = v.thickness === null ? null : COVER.free - v.thickness;
+  const proud = v.plate_short === null ? null : v.plate_short - COVER.depth;
   const rows = [
+    ['Cover thickness at its edge', fmt(COVER.depth)],
+    ['Plate against the cover\'s edge (B)', proud === null ? need('B')
+      : proud <= 0 ? '<span class="ok">fits on the edge</span>'
+      : `<span class="bad">${fmt(proud)} taller than the edge: needs a raised block</span>`],
     ['Room inside the cover', fmt(COVER.free)],
-    ['Block thickness against that room', spare === null ? need('A')
-      : spare >= 0.3 ? `<span class="ok">fits, ${fmt(spare)} spare</span>`
-      : `<span class="bad">needs a ${fmt(0.3 - spare)} bump in the cover</span>`],
+    ['Body inside the cover (G)', v.body_short === null ? need('G')
+      : COVER.free - v.body_short >= 0.3 ? `<span class="ok">fits, ${fmt(COVER.free - v.body_short)} spare</span>`
+      : `<span class="bad">${fmt(v.body_short - COVER.free + 0.3)} too tall: the raised block has to cover it</span>`],
     ['Holes sit inside the ears', v.hole_diameter === null ? need('E')
-      : v.hole_spacing + v.hole_diameter + 2 <= v.block_length ? '<span class="ok">yes</span>' : '<span class="bad">check B and D</span>'],
-    ['Opening in the cover wall for the socket', v.opening_height === null ? need('F') : `centred ${fmt(v.opening_height)} above the cover floor`],
-    ['Space behind the block before the cable turns', v.stiff_cable === null ? need('H') : fmt(v.depth + v.stiff_cable) + ' from the wall'],
+      : v.hole_spacing + v.hole_diameter + 2 <= v.plate_long ? '<span class="ok">yes</span>' : '<span class="bad">check A and D</span>'],
+    ['Straight run needed behind the cover\'s edge', v.body_length === null || v.stiff_cable === null ? need('H and J')
+      : fmt((v.plate_thickness ?? 0) + v.body_length + v.stiff_cable)],
   ];
   document.getElementById('checks').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
   const choices = ['threads', 'screws', 'exit'].map(name => `${name} = ${form.elements[name].value || '?'}`);
@@ -129,44 +130,48 @@ function update() {
   draw(v);
 }
 
-// Two views, both to the same scale. Unmeasured sizes are drawn at a guess, dashed.
+// Two views to the same scale. Unmeasured sizes are drawn at a guess, dashed.
 function draw(v) {
-  const S = 11;
+  const S = 9.5;
   const g = (value, guess) => value === null ? guess : value;
-  const L = g(v.block_length, 37), Dp = g(v.depth, 17), T = g(v.thickness, 7), hs = g(v.hole_spacing, 28), hd = g(v.hole_diameter, 3);
-  const nose = g(v.nose, 1.5), oh = g(v.opening_height, T / 2), stiff = g(v.stiff_cable, 12);
+  const A = g(v.plate_long, 37), B = g(v.plate_short, 17), C = g(v.plate_thickness, 2), D = g(v.hole_spacing, 28), E = g(v.hole_diameter, 3);
+  const F = g(v.body_long, 14), G = g(v.body_short, 11), H = g(v.body_length, 16), J = g(v.stiff_cable, 12);
   const dash = value => value === null ? 'stroke-dasharray="5 4"' : '';
   const p = [];
   const badge = (X, Y, letter) => p.push(`<circle cx="${X}" cy="${Y}" r="9" fill="#a53c38"/><text x="${X}" y="${Y + 4}" text-anchor="middle" style="fill:#fff;font-weight:700">${letter}</text>`);
   const hdim = (x0, x1, Y, letter) => { p.push(`<path class="dim" d="M${x0},${Y - 4} V${Y + 4} M${x0},${Y} H${x1} M${x1},${Y - 4} V${Y + 4}"/>`); badge((x0 + x1) / 2, Y, letter); };
   const vdim = (X, y0, y1, letter) => { p.push(`<path class="dim" d="M${X - 4},${y0} H${X + 4} M${X},${y0} V${y1} M${X - 4},${y1} H${X + 4}"/>`); badge(X, (y0 + y1) / 2, letter); };
 
-  // From above: front face at the bottom, cable leaving at the top.
-  const cx = 380, front = 300, back = front - Dp * S, left = cx - L * S / 2, right = cx + L * S / 2;
-  p.push(`<text x="40" y="34" style="font-weight:700">From above</text><text x="40" y="50" class="note">the USB-C opening faces you; the cable leaves at the top</text>`);
-  p.push(`<rect x="${cx - 26}" y="${back - stiff * S}" width="52" height="${stiff * S}" fill="#c9c6ba" stroke="#1a1a1c" ${dash(v.stiff_cable)}/>`);
-  p.push(`<path d="M${cx - 16},${back - stiff * S} q0,-26 34,-34" fill="none" stroke="#1a1a1c" stroke-width="14" stroke-linecap="round" opacity=".25"/>`);
-  p.push(`<rect x="${left}" y="${back}" width="${L * S}" height="${Dp * S}" rx="8" fill="#dcd8ca" stroke="#1a1a1c" ${dash(v.depth)}/>`);
-  p.push(`<rect x="${cx - 50}" y="${front}" width="100" height="${nose * S}" fill="#8a8a88" stroke="#1a1a1c" ${dash(v.nose)}/>`);
-  for (const side of [-1, 1]) p.push(`<circle cx="${cx + side * hs * S / 2}" cy="${(front + back) / 2}" r="${hd * S / 2}" fill="#f7f5ec" stroke="#1a1a1c" ${dash(v.hole_diameter)}/>`);
-  hdim(left, right, front + nose * S + 30, 'B');
-  vdim(left - 26, back, front, 'C');
-  hdim(cx - hs * S / 2, cx + hs * S / 2, (front + back) / 2 - hd * S / 2 - 18, 'D');
-  hdim(cx + hs * S / 2 - hd * S / 2, cx + hs * S / 2 + hd * S / 2, (front + back) / 2 + hd * S / 2 + 18, 'E');
-  vdim(right + 26, front, front + nose * S, 'G');
-  vdim(cx + 60, back - stiff * S, back, 'H');
-  p.push(`<text x="${cx}" y="${front + nose * S + 58}" text-anchor="middle" class="note">front face (shows through the cover's edge)</text>`);
+  // Face-on: the plate as you see it from outside, ears left and right.
+  const cx = 230, cy = 250;
+  p.push(`<text x="40" y="34" style="font-weight:700">Face-on</text><text x="40" y="50" class="note">looking into the USB-C opening</text>`);
+  p.push(`<rect x="${cx - F * S / 2}" y="${cy - G * S / 2}" width="${F * S}" height="${G * S}" rx="10" fill="none" stroke="#6d6a5e" stroke-dasharray="3 3"/>`);
+  p.push(`<rect x="${cx - A * S / 2}" y="${cy - B * S / 2}" width="${A * S}" height="${B * S}" rx="${B * S / 2}" fill="#dcd8ca" fill-opacity=".85" stroke="#1a1a1c"/>`);
+  for (const side of [-1, 1]) p.push(`<circle cx="${cx + side * D * S / 2}" cy="${cy}" r="${E * S / 2}" fill="#f7f5ec" stroke="#1a1a1c" ${dash(v.hole_diameter)}/>`);
+  p.push(`<rect x="${cx - 4.5 * S}" y="${cy - 1.6 * S}" width="${9 * S}" height="${3.2 * S}" rx="${1.6 * S}" fill="#1a1a1c"/>`);
+  hdim(cx - A * S / 2, cx + A * S / 2, cy + B * S / 2 + 30, 'A');
+  vdim(cx - A * S / 2 - 26, cy - B * S / 2, cy + B * S / 2, 'B');
+  hdim(cx - D * S / 2, cx + D * S / 2, cy - B * S / 2 - 22, 'D');
+  hdim(cx + D * S / 2 - E * S / 2, cx + D * S / 2 + E * S / 2, cy + E * S / 2 + 16, 'E');
+  p.push(`<text x="${cx}" y="${cy + B * S / 2 + 62}" text-anchor="middle" class="note">dotted: the body behind the plate (F wide, G tall)</text>`);
 
-  // From the front: the block on the table, as it will lie on the cover's floor.
-  const table = 478, top = table - T * S;
-  p.push(`<text x="40" y="${table - COVER.free * S - 34}" style="font-weight:700">From the front</text>`);
-  p.push(`<line x1="${left - 60}" y1="${table}" x2="${right + 60}" y2="${table}" stroke="#1a1a1c" stroke-width="2"/><text x="${right + 64}" y="${table + 4}" class="note">table</text>`);
-  p.push(`<line x1="${left - 60}" y1="${table - COVER.free * S}" x2="${right + 60}" y2="${table - COVER.free * S}" stroke="#3a6e48" stroke-dasharray="8 5"/>` +
-         `<text x="${right + 64}" y="${table - COVER.free * S + 4}" fill="#3a6e48" style="fill:#3a6e48">7 mm: the room inside the cover</text>`);
-  p.push(`<rect x="${left}" y="${top}" width="${L * S}" height="${T * S}" rx="4" fill="#dcd8ca" stroke="#1a1a1c" ${dash(v.thickness)}/>`);
-  p.push(`<rect x="${cx - 46}" y="${table - oh * S - 14}" width="92" height="28" rx="14" fill="#1a1a1c" ${v.opening_height === null ? 'opacity=".45"' : ''}/>`);
-  vdim(left - 26, top, table, 'A');
-  vdim(cx + 80, table - oh * S, table, 'F');
+  // From the side: plate on the left edge-on, body and cable going right.
+  const x0 = 500, sy = 250;
+  p.push(`<text x="470" y="34" style="font-weight:700">From the side</text><text x="470" y="50" class="note">plate edge-on; the opening faces left</text>`);
+  const bodyX = x0 + C * S, cableX = bodyX + H * S;
+  p.push(`<rect x="${cableX}" y="${sy - 2.2 * S}" width="${J * S}" height="${4.4 * S}" fill="#c9c6ba" stroke="#1a1a1c" ${dash(v.stiff_cable)}/>`);
+  p.push(`<rect x="${bodyX}" y="${sy - G * S / 2}" width="${H * S}" height="${G * S}" rx="6" fill="#dcd8ca" stroke="#1a1a1c" ${dash(v.body_short ?? v.body_length)}/>`);
+  p.push(`<rect x="${x0}" y="${sy - B * S / 2}" width="${C * S}" height="${B * S}" fill="#8a8a88" stroke="#1a1a1c" ${dash(v.plate_thickness)}/>`);
+  hdim(x0, bodyX, sy - B * S / 2 - 22, 'C');
+  vdim(bodyX + H * S / 2, sy - G * S / 2, sy + G * S / 2, 'G');
+  hdim(bodyX, cableX, sy + G * S / 2 + 26, 'H');
+  hdim(cableX, cableX + J * S, sy + G * S / 2 + 26, 'J');
+  // the cover's 10 mm edge and 7 mm of room, for comparison
+  const ey = sy + B * S / 2 + 110;
+  p.push(`<rect x="${x0 - 3 * S}" y="${ey - COVER.depth * S}" width="${3 * S}" height="${COVER.depth * S}" fill="#1a1a1c"/>` +
+         `<rect x="${x0}" y="${ey - COVER.wall * S}" width="${(C + H + J) * S}" height="${COVER.wall * S}" fill="#1a1a1c"/>` +
+         `<text x="${x0 + 8}" y="${ey - COVER.wall * S - (COVER.free * S) / 2 + 4}" class="note">7 mm of room inside the cover, same scale</text>` +
+         `<text x="${x0 - 3 * S}" y="${ey + 16}" class="note">the cover's edge is 10 mm</text>`);
   document.getElementById('drawing').innerHTML = p.join('');
 }
 
