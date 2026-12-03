@@ -40,6 +40,22 @@ class CleanTest(unittest.TestCase):
         out = clean.denoise(self.rumble + self.call, RATE, "gentle")
         self.assertGreater(level(self.rumble[self.quiet]) - level(out[self.quiet]), 25)
 
+    def test_no_band_of_noise_is_left_at_the_high_pass(self):
+        # Rumble with a skirt reaching past the corner, the way wind does.
+        rng = numpy.random.default_rng(2)
+        spectrum = numpy.fft.rfft(rng.standard_normal(RATE * 3))
+        pitch = numpy.fft.rfftfreq(RATE * 3, 1 / RATE)
+        skirt = numpy.fft.irfft(spectrum / (1 + (pitch / 300) ** 2), n=RATE * 3).astype(numpy.float32)
+        mixed = self.hiss + skirt / numpy.abs(skirt).max() * 0.5 + self.call
+        out = clean.denoise(mixed, RATE, "medium")
+
+        def edge_over_middle(samples):
+            power = numpy.abs(numpy.fft.rfft(samples[self.quiet])) ** 2
+            freq = numpy.fft.rfftfreq(samples[self.quiet].size, 1 / RATE)
+            return 10 * numpy.log10(power[(freq >= 800) & (freq < 1300)].mean() / power[(freq >= 3000) & (freq < 6000)].mean())
+        # The band just above the high-pass stands far less proud of the hiss than it did.
+        self.assertGreater(edge_over_middle(mixed) - edge_over_middle(out), 10)
+
     def test_short_clips_pass_through(self):
         tiny = self.hiss[:1000]
         self.assertTrue(numpy.array_equal(clean.denoise(tiny, RATE), tiny))

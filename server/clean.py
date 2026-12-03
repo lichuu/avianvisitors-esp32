@@ -1,9 +1,13 @@
 """Noise reduction for quiet station recordings: numpy only.
 
-Two things, both aimed at what a backyard microphone adds rather than at the
-birds: a high-pass that drops rumble below where birds call, and a spectral
-gate that learns each clip's steady hiss and turns that down, leaving anything
-that rises above it.
+Aimed at what a backyard microphone adds rather than at the birds: a spectral
+gate that learns each clip's steady noise at every pitch and turns that down,
+leaving anything that rises above it; and a band limit that drops rumble below
+where birds call and hash above it.
+
+What is left of the noise is levelled across pitch. Rumble is far louder than
+hiss, so turning both down by the same amount leaves a band of it just above
+the high-pass, and that is heard as a drone.
 """
 from __future__ import annotations
 
@@ -11,6 +15,7 @@ import numpy
 
 FRAME, HOP = 1024, 256
 HIGH_PASS_HZ = 800        # wind, traffic and handling noise sit below this
+LOW_PASS_HZ = 12000       # nothing a bird sings is up here; a lot of hiss is
 # strength: (how far above the hiss a sound must be to pass untouched, how much hiss is left)
 STRENGTHS = {
     "gentle": (1.6, 0.30),
@@ -46,12 +51,21 @@ def denoise(samples, rate, strength="medium"):
     over = level / (hiss * threshold)
     mask = numpy.clip((over - 1.0) / 1.0, 0.0, 1.0)          # 0 at the threshold, 1 at twice it
     mask = _smooth(mask.astype(numpy.float32), 5, 3)
-    mask = floor + (1.0 - floor) * mask
-
-    # High-pass: a raised-cosine roll-off over the octave below the corner.
+    # Level what is left: where the noise is louder than the clip's ordinary
+    # hiss (the rumble's skirt, a hum), leave proportionally less of it.
     pitch = numpy.fft.rfftfreq(FRAME, 1.0 / rate)
-    ramp = numpy.clip((pitch - HIGH_PASS_HZ / 2) / (HIGH_PASS_HZ / 2), 0.0, 1.0)
-    mask *= (0.5 - 0.5 * numpy.cos(numpy.pi * ramp))[None, :].astype(numpy.float32)
+    ordinary = numpy.percentile(hiss[0, (pitch >= 1500) & (pitch <= 9000)], 25)
+    floors = floor * numpy.clip(ordinary / hiss, 0.03, 1.0)
+    mask = (floors + (1.0 - floors) * mask).astype(numpy.float32)
+    # Rumble gusts, so some of it clears the gate. Where a pitch is noisier than
+    # the ordinary hiss, turn everything there down by half that excess (in dB):
+    # a call in a noisy band gives up a little so the band stops droning.
+    mask *= numpy.clip(ordinary / hiss, 0.06, 1.0) ** 0.5
+
+    # Band limit: raised-cosine roll-offs, an octave below the low corner and 1 kHz above the high one.
+    rise = numpy.clip((pitch - HIGH_PASS_HZ / 2) / (HIGH_PASS_HZ / 2), 0.0, 1.0)
+    fall = numpy.clip((LOW_PASS_HZ + 1000 - pitch) / 1000, 0.0, 1.0)
+    mask *= ((0.5 - 0.5 * numpy.cos(numpy.pi * rise)) * (0.5 - 0.5 * numpy.cos(numpy.pi * fall)))[None, :].astype(numpy.float32)
 
     frames = numpy.fft.irfft(spectrum * mask, n=FRAME, axis=1).astype(numpy.float32) * window
     out = numpy.zeros(padded.size, dtype=numpy.float32)
