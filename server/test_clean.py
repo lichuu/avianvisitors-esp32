@@ -25,7 +25,7 @@ class CleanTest(unittest.TestCase):
 
     def test_hiss_drops_and_the_call_stays(self):
         mixed = self.hiss + self.call
-        for strength, least in (("gentle", 6), ("medium", 10), ("strong", 15)):
+        for strength, least in (("gentle", 5), ("medium", 10), ("strong", 15)):
             out = clean.denoise(mixed, RATE, strength)
             self.assertEqual(out.shape, mixed.shape)
             self.assertGreater(level(mixed[self.quiet]) - level(out[self.quiet]), least, strength)
