@@ -115,6 +115,18 @@ class WebsiteTest(unittest.TestCase):
         for path in ("/../../frame/display.py", "/avian/assets/../../../etc/passwd", "/../app.py"):
             self.assertIsNone(website.Site.file(path))
 
+    def test_favicon_comes_from_upstreams_artwork(self):
+        seen = []
+        real, website.ASSETS = website.ASSETS, tempfile.mkdtemp()
+        try:
+            with open(os.path.join(website.ASSETS, "favicon.png"), "wb") as f:
+                f.write(b"\x89PNG icon")
+            for path in ("/favicon.png", "/favicon.ico"):
+                seen.append(website.Site.file(path))
+        finally:
+            website.ASSETS = real
+        self.assertEqual(seen, [("image/png", b"\x89PNG icon")] * 2)
+
     def test_field_guide(self):
         text = ("The blue jay is a passerine bird.It lives in forests. It breeds in both kinds of forest. "
                 "Its coloration is predominantly blue, with a white chest. " + "It eats many things. " * 40)
@@ -137,6 +149,17 @@ class WebsiteTest(unittest.TestCase):
         kind, body = website.audible("audio/flac", quiet.getvalue())
         louder, _ = soundfile.read(io.BytesIO(body), dtype="float32")
         self.assertAlmostEqual(float(numpy.abs(louder).max()), 0.7, delta=0.05)
+        # Hiss under a call comes out lower once the clip is boosted and filtered.
+        rng = numpy.random.default_rng(3)
+        clip = (rng.standard_normal(48000) * 0.00004).astype("float32")
+        clip[20000:26000] += (numpy.sin(numpy.arange(6000) * 0.5) * 0.0005).astype("float32")
+        raw = io.BytesIO()
+        soundfile.write(raw, clip, 48000, format="FLAC", subtype="PCM_24")
+        cleaned, _ = soundfile.read(io.BytesIO(website.audible("audio/flac", raw.getvalue())[1]), dtype="float32")
+        boosted = clip * (0.7 / float(numpy.abs(clip).max()))
+        quiet = slice(2000, 16000)
+        self.assertLess(float(numpy.abs(cleaned[quiet]).mean()), 0.4 * float(numpy.abs(boosted[quiet]).mean()))
+        self.assertAlmostEqual(float(numpy.abs(cleaned).max()), 0.7, delta=0.05)
         normal = io.BytesIO()
         soundfile.write(normal, tone * 1000, 48000, format="FLAC", subtype="PCM_16")
         self.assertEqual(website.audible("audio/flac", normal.getvalue())[1], normal.getvalue())

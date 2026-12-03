@@ -10,6 +10,7 @@ services:
       TZ: America/Los_Angeles   # quiet hours are in this zone
       # CHECK_SECONDS: 600      # how often this host looks for new birds
       # SITE_RETAIN_DAYS: 90     # how long the website keeps detections
+      # SITE_DENOISE: medium     # noise filter on quiet recordings: gentle, medium, strong, off
     volumes:
       - birdframe-config:/config   # config.toml, edited from the web UI
       - birdframe-data:/data

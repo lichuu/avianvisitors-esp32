@@ -22,6 +22,7 @@ from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
 import birdweather  # upstream frame/birdweather.py; app.py puts it on the path
+import clean
 
 ROOT = os.environ.get("AVIAN_ROOT", "/opt/AvianVisitors")
 FRONTEND = os.path.join(ROOT, "avian", "frontend")
@@ -40,6 +41,8 @@ BIRDS = 'classifications: ["avian"], '   # BirdWeather also hears frogs and engi
 OVERLAP = timedelta(hours=3)   # stations upload late; re-read this far back
 MAX_MEDIA = 12_000_000
 QUIET_PEAK = 0.25        # clips peaking below this are boosted
+# How hard to filter noise out of boosted clips: gentle, medium, strong, or off.
+DENOISE = os.environ.get("SITE_DENOISE", "medium")
 MAX_GAIN = 4000
 ACTIONS = frozenset("_" + name for name in (
     "stats", "lifelist", "recent", "species", "timeseries", "firstseen", "calendar", "rhythm", "hourly"))
@@ -109,7 +112,8 @@ def field_guide(summary, url):
 
 def audible(kind, body):
     """Some stations upload clips recorded very quietly (peaks near -66 dB),
-    which play as silence. Scale a clip so its peak sits at a normal level."""
+    which play as silence. Scale a clip so its peak sits at a normal level,
+    and take out the hiss and rumble that scaling it up brings with it."""
     try:
         import io
 
@@ -119,8 +123,14 @@ def audible(kind, body):
         peak = float(numpy.abs(samples).max()) if samples.size else 0.0
         if not 0 < peak < QUIET_PEAK:
             return kind, body
+        samples = samples.mean(axis=1) * min(MAX_GAIN, 0.7 / peak)
+        if DENOISE in clean.STRENGTHS:
+            cleaned = clean.denoise(samples, rate, DENOISE)
+            level = float(numpy.abs(cleaned).max())
+            if level > 0:
+                samples = cleaned * (0.7 / level)
         out = io.BytesIO()
-        soundfile.write(out, samples * min(MAX_GAIN, 0.7 / peak), rate, format="FLAC", subtype="PCM_16")
+        soundfile.write(out, samples, rate, format="FLAC", subtype="PCM_16")
         return "audio/flac", out.getvalue()
     except Exception:
         return kind, body  # an unreadable clip is still better relayed as it came
@@ -526,6 +536,9 @@ class Site:
         base, relative = FRONTEND, path.lstrip("/") or "index.html"
         if relative.startswith("avian/assets/"):
             base, relative = ASSETS, relative[len("avian/assets/"):]
+        elif relative in ("favicon.png", "favicon.ico"):
+            # The page links ./favicon.png; upstream keeps the icon with its artwork.
+            base, relative = ASSETS, "favicon.png"
         full = os.path.realpath(os.path.join(base, relative))
         if not full.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(full):
             return None
