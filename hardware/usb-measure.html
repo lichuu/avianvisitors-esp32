@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>USB cable measurements</title>
+<style>
+  :root { --paper: #efece0; --ink: #1a1a1c; --soft: #6d6a5e; --line: #d3cfbf; --card: #f7f5ec; --red: #a53c38; --green: #3a6e48; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; display: grid; grid-template-columns: 1fr 380px; gap: 32px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  header { grid-column: 1 / -1; }
+  header p { margin: 0; font: italic 15px Georgia, serif; color: var(--red); letter-spacing: .08em; }
+  h1 { margin: 0 0 4px; font: 700 26px Georgia, serif; letter-spacing: .08em; text-transform: uppercase; }
+  header p.lede { margin: 0; color: var(--soft); max-width: 72ch; font: 15px/1.45 system-ui, sans-serif; letter-spacing: 0; }
+  h2 { margin: 22px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); font: 700 13px Georgia, serif; letter-spacing: .12em; text-transform: uppercase; }
+  h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .field { display: grid; grid-template-columns: 26px 1fr 96px; gap: 8px; align-items: center; margin-bottom: 7px; }
+  .field b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--red); color: #fff; font-size: 12px; }
+  .field span small { display: block; color: var(--soft); font-size: 12px; line-height: 1.25; }
+  input, select { width: 100%; padding: 6px 8px; font: inherit; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+  input { text-align: right; }
+  input.guess { background: #fff7e0; border-color: #d9b860; }
+  input:placeholder-shown { background: #fdeceb; border-color: #d9a09c; }
+  .choice { display: grid; grid-template-columns: 1fr 170px; gap: 8px; align-items: center; margin-bottom: 7px; }
+  .key { font-size: 12px; color: var(--soft); margin: 10px 0 0; }
+  .key i { display: inline-block; width: 12px; height: 12px; border: 1px solid; vertical-align: -2px; margin: 0 4px 0 10px; }
+  svg { width: 100%; height: auto; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+  svg text { font: 11px system-ui, sans-serif; fill: var(--ink); }
+  svg .dim { stroke: var(--red); stroke-width: 1; fill: none; }
+  svg .note { fill: var(--soft); }
+  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  td { padding: 5px 0; border-bottom: 1px solid var(--line); }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ok { color: var(--green); font-weight: 600; } .bad { color: var(--red); font-weight: 600; }
+  textarea { width: 100%; height: 190px; font: 12px ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  button { font: inherit; margin-top: 8px; padding: 8px 16px; border: 0; border-radius: 4px; background: var(--ink); color: var(--paper); cursor: pointer; }
+</style>
+
+<main>
+  <header>
+    <p>Avian Visitors</p>
+    <h1>USB cable measurements</h1>
+    <p class="lede">The panel-mount extension cable: a small plate with two threaded holes and the USB-C socket in its
+      face, the body and cable going straight back behind it, and a right-angle plug on the other end for the board.
+      The drawings follow the numbers on the right. Yellow boxes are from the listing or my estimates; pink ones I need.</p>
+  </header>
+
+  <section>
+    <svg id="drawing" viewBox="0 0 760 590" role="img" aria-label="The panel-mount socket seen face-on, from above and from the side"></svg>
+    <h2>What the numbers say</h2>
+    <table id="checks"></table>
+    <h2>Send these back</h2>
+    <textarea id="out" readonly></textarea>
+    <button id="copy" type="button">Copy</button> <span id="copied" class="ok" hidden>Copied</span>
+  </section>
+
+  <form id="form">
+    <h2>The plate</h2>
+    <div id="plate"></div>
+    <h2>Screw holes</h2>
+    <div id="holes"></div>
+    <h2>The body behind the plate</h2>
+    <div id="body"></div>
+    <h2>No measuring needed</h2>
+    <label class="choice"><span>Plug end: tip pointing away, wide side up, the cable leaves</span>
+      <select name="bend"><option value="">?</option><option>to the side (stays flat)</option><option>up or down</option></select></label>
+    <label class="choice"><span>Screws came with it</span>
+      <select name="screws"><option value="">?</option><option>yes</option><option>no</option></select></label>
+    <p class="key"><i style="background:#fff;border-color:var(--line)"></i>measured
+      <i style="background:#fff7e0;border-color:#d9b860"></i>listing or estimate; correct it if yours differs
+      <i style="background:#fdeceb;border-color:#d9a09c"></i>not measured yet</p>
+  </form>
+</main>
+
+<script>
+// letter, key, label, hint, value ('' = not measured yet), from the listing?
+const FIELDS = {
+  plate: [
+    ['A', 'plate_long', 'Plate, long way', 'end to end; listing says 25', 25, true],
+    ['B', 'plate_short', 'Plate, short way', 'listing says 8', 8, true],
+    ['C', 'plate_thickness', 'Plate thickness', 'front face to back face; I estimated 6', ''],
+  ],
+  holes: [
+    ['D', 'hole_spacing', 'Screw spacing', 'centre to centre (or left edge to left edge); I estimated 16.5', ''],
+  ],
+  body: [
+    ['F', 'body_long', 'Body width', 'the moulded block behind the plate, same way as A; I estimated 12.5', ''],
+    ['G', 'body_short', 'Body height', 'same way as B; should be 8 or a little less', ''],
+    ['H', 'overall_depth', 'Overall depth', 'plate face to the end of the ribbed sleeve; listing says 34.5', 34.5, true],
+  ],
+};
+// What the cover model currently assumes, and how much each cut can absorb.
+const MODEL = { edge: 10, plate_thickness: 6, hole_spacing: 16.5, slot: 0.8, channel: 13.5, plate_pocket: 25.5, height: 8.75, depth: 36.5 };
+
+const form = document.getElementById('form');
+for (const [group, rows] of Object.entries(FIELDS)) {
+  document.getElementById(group).innerHTML = rows.map(([letter, key, label, hint, value, listed]) =>
+    `<label class="field"><b>${letter}</b><span>${label}<small>${hint}</small></span>` +
+    `<input type="number" step="0.05" min="0" name="${key}" value="${value}" placeholder="?" ${listed ? 'class="guess"' : ''}></label>`).join('');
+}
+const num = key => { const v = form.elements[key].value; return v === '' ? null : Number(v); };
+const fmt = v => v === null || Number.isNaN(v) ? '?' : (Math.round(v * 100) / 100) + ' mm';
+const need = letter => `<span class="bad">need ${letter}</span>`;
+
+function update() {
+  const v = Object.fromEntries(Object.values(FIELDS).flat().map(([, key]) => [key, num(key)]));
+  const good = text => `<span class="ok">${text}</span>`, change = text => `<span class="bad">${text}</span>`;
+  const off = v.hole_spacing === null ? null : Math.abs(v.hole_spacing - MODEL.hole_spacing);
+  const rows = [
+    ['Plate on the cover\'s 10 mm edge (B)', v.plate_short <= MODEL.edge - 1 ? good('fits flush') : change('too tall for the edge')],
+    ['Plate in its pocket (A)', v.plate_long <= MODEL.plate_pocket - 0.2 ? good('fits') : change('pocket needs widening')],
+    ['Pocket depth (C)', v.plate_thickness === null ? need('C')
+      : Math.abs(v.plate_thickness - MODEL.plate_thickness) < 0.05 ? good('matches the model')
+      : change(`I'll change the pocket from ${fmt(MODEL.plate_thickness)} to ${fmt(v.plate_thickness)}`)],
+    ['Screw slots (D)', off === null ? need('D')
+      : off <= MODEL.slot ? good(`within the slots, ${fmt(off)} off centre`) : change(`${fmt(off)} off: I'll move the slots`)],
+    ['Body in its channel (F)', v.body_long === null ? need('F')
+      : v.body_long <= MODEL.channel - 0.3 ? good(`fits, ${fmt(MODEL.channel - v.body_long)} spare`) : change("I'll widen the channel")],
+    ['Body under the wood (G)', v.body_short === null ? need('G')
+      : v.body_short <= MODEL.height ? good(`fits, ${fmt(MODEL.height - v.body_short)} spare`) : change('too tall: tell me, this one matters')],
+    ['Channel length (H)', v.overall_depth <= MODEL.depth ? good('fits') : change("I'll lengthen the channel")],
+  ];
+  document.getElementById('checks').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  const choices = ['bend', 'screws'].map(name => `${name} = ${form.elements[name].value || '?'}`);
+  document.getElementById('out').value =
+    Object.entries(v).map(([k, x]) => `${k} = ${x === null ? '?' : x}`).concat(choices).join('\n');
+  draw(v);
+}
+
+// Two views to the same scale. Unmeasured sizes are drawn at a guess, dashed.
+function draw(v) {
+  const S = 9;
+  const g = (value, guess) => value === null ? guess : value;
+  const A = g(v.plate_long, 25), B = g(v.plate_short, 8), C = g(v.plate_thickness, MODEL.plate_thickness), D = g(v.hole_spacing, MODEL.hole_spacing);
+  const F = g(v.body_long, 12.5), G = g(v.body_short, 7.5), H = g(v.overall_depth, 34.5);
+  const dash = value => value === null ? 'stroke-dasharray="5 4"' : '';
+  const p = [];
+  const badge = (X, Y, letter) => p.push(`<circle cx="${X}" cy="${Y}" r="9" fill="#a53c38"/><text x="${X}" y="${Y + 4}" text-anchor="middle" style="fill:#fff;font-weight:700">${letter}</text>`);
+  const hdim = (x0, x1, Y, letter) => { p.push(`<path class="dim" d="M${x0},${Y - 4} V${Y + 4} M${x0},${Y} H${x1} M${x1},${Y - 4} V${Y + 4}"/>`); badge((x0 + x1) / 2, Y, letter); };
+  const vdim = (X, y0, y1, letter) => { p.push(`<path class="dim" d="M${X - 4},${y0} H${X + 4} M${X},${y0} V${y1} M${X - 4},${y1} H${X + 4}"/>`); badge(X, (y0 + y1) / 2, letter); };
+
+  // Face-on: the plate as you see it looking into the socket.
+  const cx = 200, cy = 125;
+  p.push(`<text x="40" y="34" style="font-weight:700">Face-on</text><text x="40" y="50" class="note">looking into the USB-C socket</text>`);
+  p.push(`<rect x="${cx - A * S / 2}" y="${cy - B * S / 2}" width="${A * S}" height="${B * S}" rx="10" fill="#dcd8ca" stroke="#1a1a1c"/>`);
+  for (const side of [-1, 1]) p.push(`<circle cx="${cx + side * D * S / 2}" cy="${cy}" r="${1.5 * S}" fill="#c9a24a" stroke="#1a1a1c" ${dash(v.hole_spacing)}/>`);
+  p.push(`<rect x="${cx - 4.5 * S}" y="${cy - 1.6 * S}" width="${9 * S}" height="${3.2 * S}" rx="${1.6 * S}" fill="#1a1a1c"/>`);
+  hdim(cx - A * S / 2, cx + A * S / 2, cy + B * S / 2 + 28, 'A');
+  vdim(cx - A * S / 2 - 26, cy - B * S / 2, cy + B * S / 2, 'B');
+  hdim(cx - D * S / 2, cx + D * S / 2, cy - B * S / 2 - 22, 'D');
+
+  // From above: plate at the left, body and ribbed sleeve going right.
+  const x0 = 150, ty = 430;
+  p.push(`<text x="40" y="240" style="font-weight:700">From above</text><text x="40" y="256" class="note">socket facing left; the cable leaves to the right</text>`);
+  const bodyX = x0 + C * S, endX = x0 + H * S, sleeve = Math.min(8, H - C - 6) * S;
+  p.push(`<rect x="${endX}" y="${ty - 2.3 * S}" width="${9 * S}" height="${4.6 * S}" fill="#c9c6ba" stroke="#1a1a1c"/>`);
+  p.push(`<rect x="${endX - sleeve}" y="${ty - 3.4 * S}" width="${sleeve}" height="${6.8 * S}" rx="5" fill="#bdb9aa" stroke="#1a1a1c"/>`);
+  p.push(`<rect x="${bodyX}" y="${ty - F * S / 2}" width="${endX - sleeve - bodyX}" height="${F * S}" rx="6" fill="#dcd8ca" stroke="#1a1a1c" ${dash(v.body_long)}/>`);
+  p.push(`<rect x="${x0}" y="${ty - A * S / 2}" width="${C * S}" height="${A * S}" rx="5" fill="#8a8a88" stroke="#1a1a1c" ${dash(v.plate_thickness)}/>`);
+  hdim(x0, bodyX, ty - A * S / 2 - 22, 'C');
+  vdim(bodyX + (endX - sleeve - bodyX) / 2, ty - F * S / 2, ty + F * S / 2, 'F');
+  hdim(x0, endX, ty + A * S / 2 + 26, 'H');
+
+  // From the side: how tall the body is, against the room under the wood.
+  const sx = 520, sy = 125;
+  p.push(`<text x="480" y="34" style="font-weight:700">From the side</text><text x="480" y="50" class="note">plate edge-on; this is the height that has to fit</text>`);
+  p.push(`<rect x="${sx + C * S}" y="${sy - G * S / 2}" width="${7 * S}" height="${G * S}" fill="#dcd8ca" stroke="#1a1a1c" ${dash(v.body_short)}/>`);
+  p.push(`<rect x="${sx}" y="${sy - B * S / 2}" width="${C * S}" height="${B * S}" fill="#8a8a88" stroke="#1a1a1c" ${dash(v.plate_thickness)}/>`);
+  vdim(sx + C * S + 4.5 * S, sy - G * S / 2, sy + G * S / 2, 'G');
+  document.getElementById('drawing').innerHTML = p.join('');
+}
+
+form.addEventListener('input', update);
+document.getElementById('copy').addEventListener('click', async () => {
+  await navigator.clipboard.writeText(document.getElementById('out').value);
+  document.getElementById('copied').hidden = false;
+  setTimeout(() => document.getElementById('copied').hidden = true, 1500);
+});
+update();
+</script>
+</html>
