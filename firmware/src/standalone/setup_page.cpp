@@ -91,7 +91,16 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
     String text = minutes < 60 ? String(minutes) + " minutes" : minutes == 60 ? "hour" : String(minutes / 60) + " hours";
     html += option(String(minutes), text, minutes == s.pollMinutes);
   }
-  html += "</select><small>The picture only redraws when the birds change. Longer is kinder to a battery.</small></label>"
+  html += "</select><small>Longer is kinder to a battery.</small></label><label>Redraw the picture<select name=redraw>";
+  html += option("0", "whenever the birds change", s.redrawMode == Settings::ON_CHANGE);
+  html += option("1", "when they change, but not too often", s.redrawMode == Settings::WITH_A_GAP);
+  html += option("2", "three times a day: 7 am, noon and 6 pm", s.redrawMode == Settings::THREE_A_DAY);
+  html += option("3", "once a day", s.redrawMode == Settings::ONCE_A_DAY);
+  html += "</select><small>The screen flickers for about half a minute each time it redraws. The button on the "
+          "back always redraws straight away.</small></label><div class=row><label>Not too often: hours apart"
+          "<input type=number name=redrawGap min=1 max=24 value=" + String(s.redrawGapHours) +
+          "></label><label>Once a day: at (hour)<input type=number name=redrawHour min=0 max=23 value=" +
+          String(s.redrawHour) + "></label></div>"
           "<details><summary>More options</summary><label>Time zone<select name=timezone>";
   html += option("auto", "Automatic", s.timezone == "auto");
   for (const Zone &zone : ZONES) html += option(zone.posix, zone.name, s.timezone == zone.posix);

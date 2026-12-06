@@ -58,8 +58,11 @@ bool benchPanel = false;         // also drive a real panel
 constexpr bool BENCH_BUILD = false;
 #endif
 
+uint32_t sleepSeconds();
+
 void reallySleep() {
-  Serial.printf("sleeping %d min\n", settings.pollMinutes);
+  uint32_t seconds = sleepSeconds();
+  Serial.printf("sleeping %lu min\n", (unsigned long)(seconds + 59) / 60);
   Serial.flush();
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
@@ -68,7 +71,7 @@ void reallySleep() {
   rtc_gpio_pullup_en(BUTTON);
   rtc_gpio_pulldown_dis(BUTTON);
   esp_sleep_enable_ext0_wakeup(BUTTON, 0);
-  esp_sleep_enable_timer_wakeup(uint64_t(settings.pollMinutes) * 60 * 1000000ULL);
+  esp_sleep_enable_timer_wakeup(uint64_t(seconds) * 1000000ULL);
   esp_deep_sleep_start();
 }
 
@@ -127,6 +130,65 @@ void rotate180(uint8_t *pixels, size_t len) {
 }
 
 bool clockSet() { return time(nullptr) > CLOCK_IS_SET; }
+
+// ---- when the picture may change ---------------------------------------------
+// The owner picks how often the frame may redraw (Settings::Redraw). The two
+// timed choices redraw only at set local hours.
+
+std::vector<int> redrawHours() {
+  if (settings.redrawMode == Settings::THREE_A_DAY) return {7, 12, 18};
+  if (settings.redrawMode == Settings::ONCE_A_DAY) return {settings.redrawHour};
+  return {};
+}
+
+// The set hour nearest `now`: the latest one not after it, or the first one after it.
+time_t redrawTime(time_t now, bool upcoming) {
+  time_t best = 0;
+  tm local;
+  localtime_r(&now, &local);
+  for (int day = -1; day <= 1; day++) {
+    for (int hour : redrawHours()) {
+      tm at = local;
+      at.tm_mday += day;
+      at.tm_hour = hour;
+      at.tm_min = at.tm_sec = 0;
+      at.tm_isdst = -1;
+      time_t when = mktime(&at);
+      if (upcoming ? (when > now && (!best || when < best)) : (when <= now && when > best)) best = when;
+    }
+  }
+  return best;
+}
+
+// True if the owner's choice allows a redraw now. Without a clock it always
+// does: a frame that has never been online has nothing better to go on.
+bool redrawAllowed() {
+  if (settings.redrawMode == Settings::ON_CHANGE || !clockSet()) return true;
+  Preferences state;
+  state.begin("state", true);
+  int64_t refreshed = state.getLong64("refreshed", 0), looked = state.getLong64("looked", 0);
+  time_t now = time(nullptr);
+  if (settings.redrawMode == Settings::WITH_A_GAP) return now - refreshed >= int64_t(settings.redrawGapHours) * 3600;
+  // A set hour counts once: after the frame has looked, it waits for the next.
+  return redrawTime(now, false) > std::max(refreshed, looked);
+}
+
+// How long to sleep: the usual interval, or longer when no redraw is allowed
+// before then anyway, which is most of the day and all of it kind to a battery.
+uint32_t sleepSeconds() {
+  uint32_t poll = uint32_t(settings.pollMinutes) * 60;
+  if (settings.redrawMode == Settings::ON_CHANGE || !clockSet() || redrawAllowed()) return poll;
+  time_t now = time(nullptr);
+  int64_t wait;
+  if (settings.redrawMode == Settings::WITH_A_GAP) {
+    Preferences state;
+    state.begin("state", true);
+    wait = state.getLong64("refreshed", 0) + int64_t(settings.redrawGapHours) * 3600 - now;
+  } else {
+    wait = redrawTime(now, true) - now;
+  }
+  return uint32_t(std::clamp<int64_t>(wait + 20, poll, 24 * 3600));
+}
 
 // Pushes a frame and records what is now on the glass.
 bool show(uint8_t *frame, const String &signature) {
@@ -300,6 +362,10 @@ bool connect(bool &networkTime) {
 // `redraw` draws the picture even if the birds have not changed, so a press
 // of the button always shows that something happened.
 void run(bool redraw) {
+  if (!redraw && !redrawAllowed()) {
+    Serial.println("not time to redraw yet; skip");
+    return;
+  }
   bool networkTime = false;
   if (!connect(networkTime)) {
     Serial.println("wifi: could not connect");
@@ -326,6 +392,7 @@ void run(bool redraw) {
   state.begin("state");
   state.putLong64("failSince", 0);
   state.putInt("failures", 0);
+  if (clockSet()) state.putLong64("looked", time(nullptr));
   // A picture carrying the offline note is stale the moment the frame is back.
   bool changed = redraw || signature != state.getString("sig", "") || state.getBool("noted", false);
   bool healDue = clockSet() && time(nullptr) - state.getLong64("refreshed", 0) >= HEAL_HOURS * 3600;
@@ -364,6 +431,10 @@ void setup() {
   Serial.begin(115200);
   settings.load();
   restoreTimezone();
+  if (settings.timezone != "auto") {  // the owner's choice does not wait for a successful lookup
+    setenv("TZ", settings.timezone.c_str(), 1);
+    tzset();
+  }
   pack = mapPack();
 #ifdef BENCH
   // On the bench nothing happens until it is asked for, except after the

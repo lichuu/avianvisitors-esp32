@@ -88,6 +88,35 @@ There is room for one asset pack, so an artwork update replaces it in place; a
 frame interrupted mid-download keeps its picture and fetches the pack again at
 its next wake.
 
+### On the bench
+
+`-e bench` builds the same frame for a desk: it takes commands over USB
+instead of sleeping, runs with or without a panel, and keeps a copy of
+whatever it would have put on the glass. `tools/bench.py` drives it and saves
+that copy as a PNG, so the whole frame can be tested from a PC.
+
+```bash
+cd firmware
+uvx platformio run -e bench -t upload -t uploadassets --upload-port /dev/ttyACM0
+cd ..
+uv run --with pyserial --with pillow tools/bench.py status
+uv run --with pyserial --with pillow tools/bench.py run shot frame.png      # a real refresh over Wi-Fi
+uv run --with pyserial --with pillow tools/bench.py "birds Cyanocitta cristata=40;Corvus brachyrhynchos=22" shot demo.png
+uv run --with pyserial --with pillow tools/bench.py "panel on" probe        # with a panel attached
+```
+
+`help` lists the commands: settings, the setup page, a network check, a panel
+probe, setting the clock to try the redraw schedule, and a real deep sleep.
+Never put the bench build on a frame that is going on a wall.
+
+### How often it redraws
+
+A redraw flickers for about half a minute, so the setup page lets the owner
+choose: whenever the birds change; when they change but at least a few hours
+apart (the default, three hours); three times a day; or once a day. The button
+on the back always redraws at once. When no redraw is allowed for a while the
+frame sleeps until it is, instead of waking every half hour to look.
+
 ## Hosted
 
 ### Render host

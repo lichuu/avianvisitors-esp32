@@ -32,6 +32,10 @@ void benchStatus() {
                 settings.mat, settings.upsideDown);
   Serial.printf("timing: poll %d min, quiet %d-%d, timezone '%s', clock %s\n", settings.pollMinutes,
                 settings.quietStart, settings.quietEnd, settings.timezone.c_str(), clock);
+  const char *modes[] = {"whenever the birds change", "on change, with a gap", "three times a day", "once a day"};
+  Serial.printf("redraw: %s (gap %d h, daily hour %d); allowed now: %s; a sleep now would last %lu min\n",
+                modes[settings.redrawMode], settings.redrawGapHours, settings.redrawHour,
+                redrawAllowed() ? "yes" : "no", (unsigned long)(sleepSeconds() + 59) / 60);
   Serial.printf("last birds: %s\n", state.getString("birds", "").length() ? "stored" : "none");
   Serial.printf("memory: heap %u free (low %u), psram %u free of %u\n", ESP.getFreeHeap(), ESP.getMinFreeHeap(),
                 ESP.getFreePsram(), ESP.getPsramSize());
@@ -52,6 +56,9 @@ bool benchSet(const String &key, const String &value) {
   else if (key == "quietStart") settings.quietStart = value.toInt();
   else if (key == "quietEnd") settings.quietEnd = value.toInt();
   else if (key == "pollMinutes") settings.pollMinutes = max(1L, value.toInt());
+  else if (key == "redraw") settings.redrawMode = constrain(value.toInt(), 0, 3);
+  else if (key == "redrawGap") settings.redrawGapHours = constrain(value.toInt(), 1, 24);
+  else if (key == "redrawHour") settings.redrawHour = constrain(value.toInt(), 0, 23);
   else return false;
   if (key == "ssid" || key == "password") settings.verified = false;
   settings.save();
@@ -106,7 +113,8 @@ bool benchShot() {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
         Serial.println("shot | panel on|off | probe | net | portal | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
-        Serial.println("      quietStart quietEnd pollMinutes");
+        Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour");
+        Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
       } else if (command == "status") {
         benchStatus();
       } else if (command == "set") {
@@ -132,6 +140,10 @@ bool benchShot() {
       } else if (command == "panel") {
         benchPanel = rest == "on";
         Serial.printf("panel %s\n", benchPanel ? "driven" : "not driven");
+      } else if (command == "clock") {
+        timeval at = {time_t(rest.toInt()), 0};
+        if (at.tv_sec < CLOCK_IS_SET) error = "give the time as unix seconds";
+        else settimeofday(&at, nullptr);
       } else if (command == "net") {
         // Join Wi-Fi and say what the network handed out and what resolves.
         bool networkTime = false;

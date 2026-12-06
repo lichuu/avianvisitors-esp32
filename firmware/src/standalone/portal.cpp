@@ -28,6 +28,9 @@ Settings fromForm(WebServer &form, Settings next) {
   next.names = form.hasArg("names");
   next.eyebrow = form.hasArg("eyebrow");
   next.pollMinutes = constrain(form.arg("poll").toInt(), 15, 360);
+  next.redrawMode = constrain(form.arg("redraw").toInt(), 0, 3);
+  next.redrawGapHours = constrain(form.arg("redrawGap").toInt(), 1, 24);
+  next.redrawHour = constrain(form.arg("redrawHour").toInt(), 0, 23);
   if (knownTimezone(form.arg("timezone"))) next.timezone = form.arg("timezone");
   next.quietStart = constrain(form.arg("quietStart").toInt(), 0, 23);
   next.quietEnd = constrain(form.arg("quietEnd").toInt(), 0, 23);
