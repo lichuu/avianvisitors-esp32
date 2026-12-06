@@ -111,7 +111,7 @@ bool benchShot() {
         error = "no asset pack in flash";
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
-        Serial.println("shot | panel on|off | probe | net | stations <zip> | page | portal | clear | erase | sleep | reboot");
+        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | page | portal | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
         Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
@@ -158,6 +158,17 @@ bool benchShot() {
         else {
           Serial.printf("%u stations around %.3f, %.3f\n", unsigned(stations.size()), lat, lon);
           for (const Station &s : stations) Serial.printf("  %5.1f mi  %s\n", s.miles, s.name.c_str());
+        }
+      } else if (command == "tiles") {
+        // Fetch a few map tiles the way the setup page's map does, and time them.
+        bool networkTime = false;
+        if (!connect(networkTime)) error = "could not join Wi-Fi";
+        else {
+          for (int i = 0; i < 6; i++) {
+            uint32_t asked = millis();
+            int size = relayTile(11, 550 + i % 3, 755 + i / 3, nullptr);
+            Serial.printf("  tile %d: %d bytes in %lu ms\n", i + 1, size, millis() - asked);
+          }
         }
       } else if (command == "clock") {
         timeval at = {time_t(rest.toInt()), 0};

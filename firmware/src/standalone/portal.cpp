@@ -1,6 +1,8 @@
 #include "portal.h"
 
 #include <DNSServer.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <WebServer.h>
 #include <WiFi.h>
 
@@ -45,6 +47,50 @@ Settings fromForm(WebServer &form, Settings next) {
 }
 
 }  // namespace
+
+// The setup page's map. The phone cannot reach the internet from the frame's
+// network, so the frame fetches each map tile from OpenStreetMap and passes
+// it on. One connection is kept open across tiles: a fresh TLS handshake for
+// each would make a nine-tile map take a quarter of a minute.
+// Returns the tile's size, or a negative HTTP status.
+int relayTile(int z, int x, int y, WebServer *server) {
+  static WiFiClientSecure tls;
+  static HTTPClient http;
+  static bool ready = false;
+  if (!ready) {
+    tls.setInsecure();   // public map pictures; see the note in birds.cpp
+    http.setReuse(true);
+    http.setTimeout(15000);
+    http.setUserAgent("AvianVisitors-frame/1.0 (setup map)");
+    ready = true;
+  }
+  char url[96];
+  snprintf(url, sizeof url, "https://tile.openstreetmap.org/%d/%d/%d.png", z, x, y);
+  if (!http.begin(tls, url)) return -1;
+  int status = http.GET(), size = http.getSize();
+  if (status != HTTP_CODE_OK || size <= 0 || size > 200000) {
+    http.end();
+    return status == HTTP_CODE_OK ? -1 : -abs(status);
+  }
+  if (server) {
+    server->sendHeader("Cache-Control", "max-age=86400");
+    server->setContentLength(size);
+    server->send(200, "image/png", "");
+  }
+  uint8_t chunk[1024];
+  Stream &body = http.getStream();
+  int left = size;
+  uint32_t last = millis();
+  while (left > 0 && millis() - last < 10000) {
+    int got = body.readBytes(chunk, min<int>(sizeof chunk, left));
+    if (got <= 0) continue;
+    if (server) server->client().write(chunk, got);
+    left -= got;
+    last = millis();
+  }
+  http.end();
+  return left ? -1 : size;
+}
 
 // Joins the owner's Wi-Fi (the frame's own network stays up), asks BirdWeather
 // for the stations near a postal code, and returns the page's JSON.
@@ -139,6 +185,14 @@ void runPortal(Settings &settings) {
   server.on("/stations", HTTP_GET, [&] {
     lastVisit = millis();
     server.send(200, "application/json; charset=utf-8", lookupResult);
+  });
+  server.on("/tile", HTTP_GET, [&] {
+    lastVisit = millis();
+    int z = server.arg("z").toInt(), x = server.arg("x").toInt(), y = server.arg("y").toInt();
+    bool sane = z >= 3 && z <= 15 && x >= 0 && y >= 0 && x < (1 << z) && y < (1 << z);
+    if (!sane || WiFi.status() != WL_CONNECTED || relayTile(z, x, y, &server) < 0) {
+      server.send(sane ? 502 : 400, "text/plain", "");
+    }
   });
   server.onNotFound([&] {
     server.sendHeader("Location", "http://" + address.toString() + "/");

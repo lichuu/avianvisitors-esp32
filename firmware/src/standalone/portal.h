@@ -6,3 +6,8 @@
 // Serves the setup page on the "Avian Frame" network until the owner saves
 // (then restarts) or nobody visits for a while (then returns).
 void runPortal(Settings &settings);
+
+class WebServer;
+// Fetches one OpenStreetMap tile and, given a server, sends it to that
+// server's current client. Returns its size in bytes, or less than zero.
+int relayTile(int z, int x, int y, WebServer *server);

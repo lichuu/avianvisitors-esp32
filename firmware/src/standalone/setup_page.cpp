@@ -27,15 +27,18 @@ label.c{font-weight:400}details{margin:6px 0 14px}summary{cursor:pointer;color:#
 .row{display:flex;gap:14px}.row label{flex:1}
 button{width:100%;margin-top:12px;padding:13px;font:inherit;border:0;border-radius:4px;background:#1a1a1c;color:#efece0}
 button.second{margin:0 0 14px;background:none;color:#1a1a1c;border:1px solid #1a1a1c}
-#found{margin:0 0 10px;color:#6d6a5e}#map svg{display:block;width:100%;background:#f7f5ec;border:1px solid #d3cfbf;border-radius:6px}
-#map text{font:11px system-ui,sans-serif;fill:#6d6a5e}#map circle.s{fill:#1a1a1c}#map circle.on{fill:#a53c38}
+#found{margin:0 0 10px;color:#6d6a5e}#map .view{position:relative;overflow:hidden;background:#e4e1d5;border:1px solid #d3cfbf;border-radius:6px}
+#map img{position:absolute;width:256px;height:256px}#map svg{position:absolute;inset:0;width:100%;height:100%}
+#map circle.s{fill:#1a1a1c;stroke:#fff;stroke-width:2}#map circle.on{fill:#a53c38}
+#map .zoom{position:absolute;top:8px;right:8px;display:flex;flex-direction:column;gap:6px}
+#map .zoom button{width:40px;height:40px;margin:0;padding:0;font-size:22px;line-height:1;background:#fff;color:#1a1a1c;border:1px solid #9a968a}
 #list button{display:flex;justify-content:space-between;gap:10px;margin:6px 0 0;padding:10px;background:#fff;color:#1a1a1c;border:1px solid #d3cfbf;text-align:left}
 #list button.on{border-color:#a53c38;box-shadow:inset 0 0 0 1px #a53c38}#list small{margin:0;white-space:nowrap}
 </style>)";
 
 // "Find stations": the phone is on the frame's own network and cannot reach
 // the internet, so the frame joins the home Wi-Fi itself, asks BirdWeather,
-// and hands the answer back. Joining can move the frame's network to another
+// and hands the answer back; the map's tiles come through the frame too. Joining can move the frame's network to another
 // channel and drop the phone for a moment, so the page asks, then keeps
 // polling until the answer is there.
 constexpr char STATION_PICKER[] PROGMEM = R"(<script>
@@ -48,22 +51,44 @@ constexpr char STATION_PICKER[] PROGMEM = R"(<script>
     form.source.value = 'station';
     [].forEach.call(document.querySelectorAll('[data-id]'), function (el) { el.classList.toggle('on', el.dataset.id === id); });
   }
+  // A real map: OpenStreetMap tiles, fetched through the frame, with the
+  // stations on top. Web Mercator: world pixels at a zoom level.
+  var zoom = 11, last = null, SIZE = 768;
+  function world(lat, lon, z) {
+    var n = 256 * Math.pow(2, z), s = Math.sin(lat * Math.PI / 180);
+    return [(lon + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n];
+  }
+  function render() {
+    var data = last, view = map.clientWidth || 320, half = view / 2, c = world(data.lat, data.lon, zoom);
+    var html = '<div class=view style="height:' + view + 'px">';
+    for (var tx = Math.floor((c[0] - half) / 256); tx <= Math.floor((c[0] + half) / 256); tx++) {
+      for (var ty = Math.floor((c[1] - half) / 256); ty <= Math.floor((c[1] + half) / 256); ty++) {
+        html += '<img alt="" src="/tile?z=' + zoom + '&x=' + tx + '&y=' + ty + '" style="left:' +
+                (tx * 256 - c[0] + half) + 'px;top:' + (ty * 256 - c[1] + half) + 'px">';
+      }
+    }
+    html += '<svg viewBox="0 0 ' + view + ' ' + view + '"><path d="M' + (half - 7) + ' ' + half + 'h14M' + half + ' ' + (half - 7) +
+            'v14" stroke=#a53c38 stroke-width=3 />';
+    stations.forEach(function (s) {
+      var p = world(s.lat, s.lon, zoom), x = p[0] - c[0] + half, y = p[1] - c[1] + half;
+      if (x < -8 || y < -8 || x > view + 8 || y > view + 8) return;
+      html += '<circle class=s data-id="' + s.id + '" cx=' + x + ' cy=' + y + ' r=6 />' +
+              '<circle data-pick="' + s.id + '" cx=' + x + ' cy=' + y + ' r=15 fill=transparent />';
+    });
+    html += '</svg><div class=zoom><button type=button data-zoom=1 aria-label="Zoom in">+</button>' +
+            '<button type=button data-zoom=-1 aria-label="Zoom out">&minus;</button></div></div>' +
+            '<small>Map &copy; OpenStreetMap contributors. It loads through the frame, a tile at a time.</small>';
+    map.innerHTML = html;
+    if (form.station.value) choose(form.station.value);
+  }
   function draw(data) {
     stations = data.stations;
+    last = data;
     if (!stations.length) { say('No BirdWeather stations have been heard from near there this week.'); return; }
-    var reach = Math.max(2, stations[stations.length - 1].miles) * 1.12, c = 160, scale = 150 / reach, k = Math.cos(data.lat * Math.PI / 180);
-    var ring = reach > 30 ? 20 : reach > 12 ? 10 : reach > 6 ? 5 : 2, svg = '<svg viewBox="0 0 320 320">';
-    for (var r = ring; r < reach; r += ring) {
-      svg += '<circle cx=' + c + ' cy=' + c + ' r=' + (r * scale) + ' fill=none stroke=#d3cfbf />' +
-             '<text x=' + (c + 3) + ' y=' + (c - r * scale - 3) + '>' + r + ' mi</text>';
-    }
-    svg += '<path d="M' + (c - 6) + ' ' + c + 'h12M' + c + ' ' + (c - 6) + 'v12" stroke=#a53c38 stroke-width=2 />';
-    stations.forEach(function (s) {
-      var x = c + (s.lon - data.lon) * 69 * k * scale, y = c - (s.lat - data.lat) * 69 * scale;
-      svg += '<circle class=s data-id="' + s.id + '" cx=' + x + ' cy=' + y + ' r=5 />' +
-             '<circle data-pick="' + s.id + '" cx=' + x + ' cy=' + y + ' r=14 fill=transparent />';
-    });
-    map.innerHTML = svg + '</svg>';
+    // Start close enough to tell the nearest few apart.
+    var near = stations[Math.min(stations.length, 6) - 1].miles;
+    zoom = near < 1.5 ? 13 : near < 3 ? 12 : near < 6 ? 11 : near < 12 ? 10 : 9;
+    render();
     list.textContent = '';
     stations.forEach(function (s) {
       var b = document.createElement('button'), miles = document.createElement('small');
@@ -76,8 +101,10 @@ constexpr char STATION_PICKER[] PROGMEM = R"(<script>
     if (form.station.value) choose(form.station.value);
   }
   document.addEventListener('click', function (e) {
-    var el = e.target.closest ? e.target.closest('[data-pick]') : null;
-    if (el) choose(el.dataset.pick);
+    var el = e.target.closest ? e.target.closest('[data-pick],[data-zoom]') : null;
+    if (!el) return;
+    if (el.dataset.pick) choose(el.dataset.pick);
+    else { zoom = Math.max(7, Math.min(15, zoom + +el.dataset.zoom)); render(); }
   });
   function poll() {
     var x = new XMLHttpRequest();
