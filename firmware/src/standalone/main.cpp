@@ -17,6 +17,7 @@
 #include <esp_sntp.h>
 
 #include "../el133uf1.h"
+#include "battery.h"
 #include "birds.h"
 #include "portal.h"
 #include "settings.h"

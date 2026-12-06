@@ -46,6 +46,9 @@ void benchStatus() {
     Serial.println("deep sleep: not yet since power-up");
   }
   Serial.printf("last birds: %s\n", state.getString("birds", "").length() ? "stored" : "none");
+  int cell = battery::millivolts();
+  if (cell) Serial.printf("battery: %d mV, about %d%%\n", cell, battery::percent(cell));
+  else Serial.println("battery: none connected");
   Serial.printf("memory: heap %u free (low %u), psram %u free of %u\n", ESP.getFreeHeap(), ESP.getMinFreeHeap(),
                 ESP.getFreePsram(), ESP.getPsramSize());
 }
@@ -120,7 +123,7 @@ bool benchShot() {
         error = "no asset pack in flash";
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
-        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | page | portal | clear | erase | sleep | reboot");
+        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | page | portal | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
         Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
@@ -179,6 +182,10 @@ bool benchShot() {
             Serial.printf("  tile %d: %d bytes in %lu ms\n", i + 1, size, millis() - asked);
           }
         }
+      } else if (command == "battery") {
+        int mv = battery::millivolts();
+        if (mv) Serial.printf("  battery: %d mV, about %d%%\n", mv, battery::percent(mv));
+        else Serial.println("  battery: none connected");
       } else if (command == "clock") {
         timeval at = {time_t(rest.toInt()), 0};
         if (at.tv_sec < CLOCK_IS_SET) error = "give the time as unix seconds";
