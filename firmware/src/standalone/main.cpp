@@ -45,7 +45,20 @@ constexpr int DRAWING_REVISION = 1;
 Settings settings;
 const uint8_t *pack = nullptr;
 
-void deepSleep() {
+#ifdef BENCH
+// The bench build (`-e bench`) is for a board on a desk with a USB cable and,
+// usually, no panel. It keeps a copy of whatever it would have put on the
+// glass, takes its orders from the serial port instead of sleeping, and can
+// send that copy back: see bench.cpp and tools/bench.py.
+constexpr bool BENCH_BUILD = true;
+uint8_t *benchFrame = nullptr;   // the last picture sent to the panel
+bool benchPanel = false;         // also drive a real panel
+[[noreturn]] void benchConsole();
+#else
+constexpr bool BENCH_BUILD = false;
+#endif
+
+void reallySleep() {
   Serial.printf("sleeping %d min\n", settings.pollMinutes);
   Serial.flush();
   WiFi.disconnect(true);
@@ -57,6 +70,14 @@ void deepSleep() {
   esp_sleep_enable_ext0_wakeup(BUTTON, 0);
   esp_sleep_enable_timer_wakeup(uint64_t(settings.pollMinutes) * 60 * 1000000ULL);
   esp_deep_sleep_start();
+}
+
+void deepSleep() {
+#ifdef BENCH
+  benchConsole();
+#else
+  reallySleep();
+#endif
 }
 
 const uint8_t *mapPack() {
@@ -110,10 +131,19 @@ bool clockSet() { return time(nullptr) > CLOCK_IS_SET; }
 // Pushes a frame and records what is now on the glass.
 bool show(uint8_t *frame, const String &signature) {
   if (settings.upsideDown) rotate180(frame, collage::FRAME_BYTES);
+#ifdef BENCH
+  if (!benchFrame) benchFrame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));
+  if (benchFrame) memcpy(benchFrame, frame, collage::FRAME_BYTES);
+  if (benchPanel && !el133uf1::show(frame)) {
+    Serial.println("panel push failed");
+    return false;
+  }
+#else
   if (!el133uf1::show(frame)) {
     Serial.println("panel push failed");
     return false;
   }
+#endif
   Preferences state;
   state.begin("state");
   state.putString("sig", signature);
@@ -199,10 +229,13 @@ bool draw(const std::vector<Sighting> &birds, uint32_t seed, const String &foote
   uint32_t began = millis();
   if (!frame || collage::render(pack, list.data(), list.size(), options, frame) < 0) {
     Serial.println("render failed: out of memory");
+    free(frame);
     return false;
   }
   Serial.printf("rendered in %lu ms\n", millis() - began);
-  return show(frame, signature);
+  bool shown = show(frame, signature);
+  free(frame);
+  return shown;
 }
 
 // A frame that cannot reach its birds keeps its last picture. After a few
@@ -266,7 +299,7 @@ void run(bool redraw) {
   if (!connect(networkTime)) {
     Serial.println("wifi: could not connect");
     // Details that have never worked are most likely a mistyped password.
-    if (!settings.verified) setupMode();
+    if (!settings.verified && !BENCH_BUILD) setupMode();
     else noteFailure(true);
     return;
   }
@@ -316,6 +349,10 @@ void run(bool redraw) {
   if (draw(birds, seed, footer, signature)) Serial.println("panel updated");
 }
 
+#ifdef BENCH
+#include "bench.inc"
+#endif
+
 }  // namespace
 
 void setup() {
@@ -323,6 +360,9 @@ void setup() {
   settings.load();
   restoreTimezone();
   pack = mapPack();
+#ifdef BENCH
+  benchConsole();  // nothing happens on the bench until it is asked for
+#endif
   if (!pack) {
     Serial.println("no asset pack in flash: run `platformio run -e standalone -t uploadassets`");
     // An interrupted artwork update leaves the frame here; fetch it again.

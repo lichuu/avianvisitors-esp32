@@ -1,0 +1,165 @@
+// The bench build's serial console; included into main.cpp's namespace.
+//
+// One command per line. Every command ends with a line that is exactly "OK"
+// or starts with "ERR ", so a script knows when to stop reading.
+// tools/bench.py speaks this.
+
+uint32_t crc32Of(const uint8_t *data, size_t len) {
+  uint32_t crc = 0xFFFFFFFF;
+  for (size_t i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xEDB88320 & -(crc & 1));
+  }
+  return ~crc;
+}
+
+void benchStatus() {
+  Preferences state;
+  state.begin("state", true);
+  time_t now = time(nullptr);
+  char clock[32] = "not set";
+  if (clockSet()) strftime(clock, sizeof clock, "%Y-%m-%d %H:%M:%S %Z", localtime(&now));
+  Serial.printf("build: bench, drawing revision %d\n", DRAWING_REVISION);
+  Serial.printf("pack: %s\n", pack ? "ok" : "MISSING");
+  Serial.printf("panel: %s\n", benchPanel ? "driven" : "not driven (picture kept in memory only)");
+  Serial.printf("picture: %s, signature '%s'\n", benchFrame ? "held" : "none yet", state.getString("sig", "").c_str());
+  Serial.printf("wifi: ssid '%s', password %s, verified %d, status %d, ip %s\n", settings.ssid.c_str(),
+                settings.password.length() ? "set" : "not set", settings.verified, WiFi.status(),
+                WiFi.localIP().toString().c_str());
+  Serial.printf("birds from: %s '%s' country '%s'\n", settings.useStation ? "station" : "postal code",
+                settings.useStation ? settings.station.c_str() : settings.zip.c_str(), settings.country.c_str());
+  Serial.printf("look: names %d, eyebrow %d, mat %d, upsideDown %d\n", settings.names, settings.eyebrow,
+                settings.mat, settings.upsideDown);
+  Serial.printf("timing: poll %d min, quiet %d-%d, timezone '%s', clock %s\n", settings.pollMinutes,
+                settings.quietStart, settings.quietEnd, settings.timezone.c_str(), clock);
+  Serial.printf("last birds: %s\n", state.getString("birds", "").length() ? "stored" : "none");
+  Serial.printf("memory: heap %u free (low %u), psram %u free of %u\n", ESP.getFreeHeap(), ESP.getMinFreeHeap(),
+                ESP.getFreePsram(), ESP.getPsramSize());
+}
+
+bool benchSet(const String &key, const String &value) {
+  bool on = value == "1" || value == "true" || value == "on" || value == "yes";
+  if (key == "ssid") settings.ssid = value;
+  else if (key == "password") settings.password = value;
+  else if (key == "zip") { settings.zip = value; settings.useStation = false; }
+  else if (key == "station") { settings.station = value; settings.useStation = true; }
+  else if (key == "country") settings.country = value;
+  else if (key == "timezone") settings.timezone = value;
+  else if (key == "names") settings.names = on;
+  else if (key == "eyebrow") settings.eyebrow = on;
+  else if (key == "mat") settings.mat = on;
+  else if (key == "upsideDown") settings.upsideDown = on;
+  else if (key == "quietStart") settings.quietStart = value.toInt();
+  else if (key == "quietEnd") settings.quietEnd = value.toInt();
+  else if (key == "pollMinutes") settings.pollMinutes = max(1L, value.toInt());
+  else return false;
+  if (key == "ssid" || key == "password") settings.verified = false;
+  settings.save();
+  return true;
+}
+
+// Sends the held picture: a header line, then exactly that many raw bytes.
+bool benchShot() {
+  if (!benchFrame) return false;
+  Serial.printf("FRAME %u %08x\n", unsigned(collage::FRAME_BYTES), crc32Of(benchFrame, collage::FRAME_BYTES));
+  Serial.flush();
+  size_t sent = 0;
+  uint32_t last = millis();
+  while (sent < collage::FRAME_BYTES && millis() - last < 10000) {
+    size_t wrote = Serial.write(benchFrame + sent, min(size_t(2048), collage::FRAME_BYTES - sent));
+    if (wrote) {
+      sent += wrote;
+      last = millis();
+    } else {
+      delay(1);
+    }
+  }
+  Serial.flush();
+  Serial.println();
+  return sent == collage::FRAME_BYTES;
+}
+
+[[noreturn]] void benchConsole() {
+  Serial.setTimeout(50);
+  Serial.println("\nbench console: type 'help'");
+  String line;
+  for (;;) {
+    while (Serial.available()) {
+      char c = Serial.read();
+      if (c == '\r') continue;
+      if (c != '\n') {
+        line += c;
+        continue;
+      }
+      line.trim();
+      int space = line.indexOf(' ');
+      String command = space < 0 ? line : line.substring(0, space);
+      String rest = space < 0 ? "" : line.substring(space + 1);
+      rest.trim();
+      line = "";
+      if (!command.length()) continue;
+      bool needsPack = command == "run" || command == "check" || command == "birds" || command == "setup";
+      const char *error = nullptr;
+      if (needsPack && !pack) {
+        error = "no asset pack in flash";
+      } else if (command == "help") {
+        Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
+        Serial.println("shot | panel on|off | portal | clear | erase | sleep | reboot");
+        Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
+        Serial.println("      quietStart quietEnd pollMinutes");
+      } else if (command == "status") {
+        benchStatus();
+      } else if (command == "set") {
+        int split = rest.indexOf(' ');
+        String key = split < 0 ? rest : rest.substring(0, split);
+        if (!benchSet(key, split < 0 ? "" : rest.substring(split + 1))) error = "unknown key";
+      } else if (command == "run" || command == "check") {
+        // As a wake would: 'run' is the button (always redraws), 'check' the timer.
+        if (!settings.complete()) error = "set ssid, password and zip or station first";
+        else run(command == "run");
+      } else if (command == "birds") {
+        // Draw a given list without the network: "Cyanocitta cristata=251;Corvus brachyrhynchos=51"
+        rest.replace(';', '\n');
+        std::vector<Sighting> birds = birdsFrom(rest);
+        if (birds.empty()) error = "give birds as Genus species=count;...";
+        else if (!draw(birds, 1, "bench", "bench")) error = "draw failed";
+      } else if (command == "setup") {
+        uint8_t *frame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));
+        if (!frame || !collage::setupScreen(pack, frame) || !show(frame, SETUP_SIGNATURE)) error = "setup screen failed";
+        free(frame);
+      } else if (command == "shot") {
+        if (!benchShot()) error = benchFrame ? "transfer stalled" : "nothing drawn yet";
+      } else if (command == "panel") {
+        benchPanel = rest == "on";
+        Serial.printf("panel %s\n", benchPanel ? "driven" : "not driven");
+      } else if (command == "portal") {
+        Serial.println("serving the setup page on the 'Avian Frame' network; restarts when saved");
+        runPortal(settings);
+      } else if (command == "clear" || command == "erase") {
+        // 'clear' forgets what is on the glass; 'erase' forgets the owner's settings too.
+        Preferences p;
+        p.begin("state");
+        p.clear();
+        p.end();
+        if (command == "erase") {
+          p.begin("settings");
+          p.clear();
+          p.end();
+          settings = Settings();
+        }
+      } else if (command == "sleep") {
+        Serial.println("OK");
+        reallySleep();
+      } else if (command == "reboot") {
+        Serial.println("OK");
+        Serial.flush();
+        ESP.restart();
+      } else {
+        error = "unknown command; try 'help'";
+      }
+      if (error) Serial.printf("ERR %s\n", error);
+      else Serial.println("OK");
+    }
+    delay(10);
+  }
+}
