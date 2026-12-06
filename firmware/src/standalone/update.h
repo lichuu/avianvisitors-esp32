@@ -14,3 +14,6 @@
 // frame has none it can read, in which case the check is not rate-limited.
 // Call with Wi-Fi up.
 void checkForUpdate(const uint8_t *pack);
+
+// Where this build looks for updates, or "" if it never does.
+const char *updateUrl();

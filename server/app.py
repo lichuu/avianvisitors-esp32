@@ -16,6 +16,7 @@ visitors reach, and nothing on it changes anything.
   GET /frame.bin   960000 bytes of panel pixels (?sig= pins the expected frame)
   GET /frame.png   what the panel will show
   GET /firmware.bin   the build the frame should run, if one was uploaded
+  GET /ota/...     the standalone frame's signed update feed, if DATA/ota has one
 
 ADMIN_PORT is for the owner and should stay on the home network:
 
@@ -349,6 +350,20 @@ class Handler(BaseHTTPRequestHandler):
     def _site(self, url):
         site = self.frame.site
         query = urllib.parse.parse_qs(url.query)
+        if url.path.startswith("/ota/"):
+            # The standalone frame's update feed (tools/publish.py writes it):
+            # a signed manifest and the files it names. Whatever is in DATA/ota.
+            name = url.path[len("/ota/"):]
+            found = None
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}", name):
+                try:
+                    with open(os.path.join(DATA, "ota", name), "rb") as f:
+                        found = ("application/json" if name.endswith(".json") else "application/octet-stream", f.read())
+                except OSError:
+                    pass
+            # The manifest is small and must be fresh; the rest is named by its contents.
+            age = 60 if name.startswith("manifest.") else 86400
+            return self._ranged(found, [("Cache-Control", f"public, max-age={age}")])
         if url.path.startswith("/avian/api/"):
             name = url.path[len("/avian/api/"):]
             if name == "recording.php":

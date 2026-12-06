@@ -51,18 +51,20 @@ def init(url):
     with open(CONFIG, "w") as f:
         f.write("// Over-the-air updates for the standalone build. Written by tools/publish.py init.\n"
                 "// Delete this file to build a frame that never checks for updates.\n#pragma once\n\n"
-                "// Where the release workflow publishes the update feed.\n"
-                f'#define UPDATE_URL "{url.rstrip("/")}"\n\n'
+                "// Where the release workflow publishes the update feed. A build can point\n"
+                "// somewhere else with -D UPDATE_URL=... (the bench build does, to try an update).\n"
+                f'#ifndef UPDATE_URL\n#define UPDATE_URL "{url.rstrip("/")}"\n#endif\n\n'
                 "// The public half of the signing key. Frames install only what it signed.\n"
                 f"#define UPDATE_PUBLIC_KEY \\\n{lines}\n")
     print(f"wrote {os.path.relpath(CONFIG, ROOT)}; now build and flash the standalone firmware")
 
 
-def build(version):
-    for path in (KEY, CONFIG, FIRMWARE, ASSETS):
+def build(version, env="standalone"):
+    built = os.path.join(ROOT, "firmware", ".pio", "build", env, "firmware.bin")
+    for path in (KEY, CONFIG, built, ASSETS):
         if not os.path.exists(path):
             raise SystemExit(f"missing {path}")
-    firmware = open(FIRMWARE, "rb").read()
+    firmware = open(built, "rb").read()
     assets = open(ASSETS, "rb").read()
     if assets[:4] != b"AVPK" or int.from_bytes(assets[4:6], "little") != PACK_FORMAT:
         raise SystemExit("assets.bin is not a pack this firmware reads")
@@ -93,10 +95,12 @@ def build(version):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    sub.add_parser("build").add_argument("--version", default="dev")
+    builder = sub.add_parser("build")
+    builder.add_argument("--version", default="dev")
+    builder.add_argument("--env", default="standalone", help="the PlatformIO build to publish (bench, to try an update)")
     sub.add_parser("init").add_argument("--url", required=True)
     args = ap.parse_args()
-    init(args.url) if args.command == "init" else build(args.version)
+    init(args.url) if args.command == "init" else build(args.version, args.env)
 
 
 if __name__ == "__main__":

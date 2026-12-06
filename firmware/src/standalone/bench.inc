@@ -19,7 +19,14 @@ void benchStatus() {
   time_t now = time(nullptr);
   char clock[32] = "not set";
   if (clockSet()) strftime(clock, sizeof clock, "%Y-%m-%d %H:%M:%S %Z", localtime(&now));
-  Serial.printf("build: bench, drawing revision %d\n", DRAWING_REVISION);
+#ifndef BUILD_TAG
+#define BUILD_TAG "untagged"
+#endif
+  Preferences note;
+  note.begin("bench", true);
+  Serial.printf("build: bench '%s', drawing revision %d, firmware %s\n", BUILD_TAG, DRAWING_REVISION, ESP.getSketchMD5().c_str());
+  Serial.printf("updates: from %s; %s\n", updateUrl(), note.getString("change", "this firmware arrived over USB").c_str());
+  note.end();
   Serial.printf("pack: %s\n", pack ? "ok" : "MISSING");
   Serial.printf("panel: %s\n", benchPanel ? "driven" : "not driven (picture kept in memory only)");
   Serial.printf("picture: %s, signature '%s'\n", benchFrame ? "held" : "none yet", state.getString("sig", "").c_str());
@@ -98,6 +105,22 @@ bool benchShot() {
   return sent == collage::FRAME_BYTES;
 }
 
+// Notes when the firmware running is not the one that ran last time, so an
+// over-the-air update can be seen to have happened after the fact.
+void benchNoteFirmware() {
+  Preferences note;
+  note.begin("bench");
+  String now = ESP.getSketchMD5(), before = note.getString("md5", "");
+  if (before.length() && before != now) {
+    char when[24] = "an unknown time";
+    time_t t = time(nullptr);
+    if (clockSet()) strftime(when, sizeof when, "%H:%M:%S", localtime(&t));
+    note.putString("change", String("firmware changed at ") + when + " (was " + before.substring(0, 8) + ")" +
+                                 (Serial ? ", USB attached" : ", no USB attached"));
+  }
+  if (before != now) note.putString("md5", now);
+}
+
 [[noreturn]] void benchConsole() {
   Serial.setTimeout(50);
   Serial.println("\nbench console: type 'help'");
@@ -123,7 +146,7 @@ bool benchShot() {
         error = "no asset pack in flash";
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
-        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | page | portal | clear | erase | sleep | reboot");
+        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | update | page | portal | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
         Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
@@ -191,6 +214,18 @@ bool benchShot() {
         int mv = battery::millivolts();
         if (mv) Serial.printf("  battery: %d mV, about %d%%%s\n", mv, battery::percent(mv), battery::pretend() >= 0 ? " (pretend)" : "");
         else Serial.println("  battery: none connected");
+      } else if (command == "update") {
+        // Look for an update now, whatever the once-a-day limit says.
+        Preferences p;
+        p.begin("update");
+        p.clear();
+        p.end();
+        bool networkTime = false;
+        if (!connect(networkTime)) error = "could not join Wi-Fi";
+        else {
+          checkForUpdate(pack);   // restarts if it installs anything
+          Serial.println("update: nothing newer than what is running");
+        }
       } else if (command == "clock") {
         timeval at = {time_t(rest.toInt()), 0};
         if (at.tv_sec < CLOCK_IS_SET) error = "give the time as unix seconds";

@@ -2,8 +2,11 @@
 // Delete this file to build a frame that never checks for updates.
 #pragma once
 
-// Where the release workflow publishes the update feed.
+// Where the release workflow publishes the update feed. A build can point
+// somewhere else with -D UPDATE_URL=... (the bench build does, to try an update).
+#ifndef UPDATE_URL
 #define UPDATE_URL "https://lichuu.github.io/avianvisitors/ota"
+#endif
 
 // The public half of the signing key. Frames install only what it signed.
 #define UPDATE_PUBLIC_KEY \

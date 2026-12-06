@@ -477,6 +477,7 @@ void setup() {
   }
   pack = mapPack();
 #ifdef BENCH
+  benchNoteFirmware();
   // On the bench nothing happens until it is asked for, except after the
   // console's `sleep`: that wake runs as a real one would, then comes back here.
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED) benchConsole();

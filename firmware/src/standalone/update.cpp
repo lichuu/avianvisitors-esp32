@@ -5,6 +5,7 @@
 #if !__has_include("update_config.h")
 
 void checkForUpdate(const uint8_t *) {}
+const char *updateUrl() { return ""; }
 
 #else
 
@@ -24,6 +25,7 @@ void checkForUpdate(const uint8_t *) {}
 namespace {
 
 constexpr int64_t CHECK_SECONDS = 24 * 3600;
+constexpr int MAX_TRIES = 3;
 
 // The connection is encrypted but its certificate is not checked: what makes
 // a download trustworthy is the signed manifest and the digests it carries.
@@ -90,9 +92,13 @@ void installFirmware(JsonVariant entry) {
   size_t size = entry["size"] | 0;
   Preferences state;
   state.begin("update");
-  // Each build is tried once, so one that will not install cannot loop.
-  if (md5.length() != 32 || md5 == ESP.getSketchMD5() || md5 == state.getString("tried", "")) return;
+  // Each build gets a few tries, so a dropped download is not the end of it,
+  // but one that will not install cannot loop for ever.
+  if (md5.length() != 32 || md5 == ESP.getSketchMD5()) return;
+  int tries = md5 == state.getString("tried", "") ? state.getInt("tries", 1) : 0;
+  if (tries >= MAX_TRIES) return;
   state.putString("tried", md5);
+  state.putInt("tries", tries + 1);
   Serial.printf("update: installing firmware %s\n", md5.c_str());
   Download d(entry["file"] | "");
   if (!d.ok() || size_t(d.size) != size || !Update.begin(size)) return;
@@ -144,6 +150,8 @@ void installPack(JsonVariant entry, const uint8_t *pack) {
 
 }  // namespace
 
+const char *updateUrl() { return UPDATE_URL; }
+
 void checkForUpdate(const uint8_t *pack) {
   Preferences state;
   state.begin("update");
@@ -152,7 +160,11 @@ void checkForUpdate(const uint8_t *pack) {
   state.putLong64("checked", now);
   state.end();
   JsonDocument manifest;
-  if (!fetchManifest(manifest)) return;
+  if (!fetchManifest(manifest)) {
+    Serial.println("update: no manifest to be had");
+    return;
+  }
+  Serial.printf("update: manifest offers version %s\n", manifest["version"] | "?");
   // Firmware first: a new pack format needs the firmware that reads it.
   if (pack) installFirmware(manifest["firmware"]);
   installPack(manifest["assets"], pack);
