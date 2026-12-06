@@ -176,9 +176,14 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
     html += option(name, name, name == s.ssid);
   }
   if (s.ssid.length() && !listed) html += option(s.ssid, s.ssid, true);
-  html += "</select></label><label>Or type its name<input type=text name=ssid2 autocapitalize=none>"
-          "<small>Only if it is not in the list. The frame needs a 2.4 GHz network.</small></label>"
-          "<label>Password<input type=password name=password value=\"" + escapeHtml(s.password) + "\"></label>";
+  // The box for typing a name stays folded away. Left in the open it sits
+  // between the list and the password, and a phone's keyboard moves into it
+  // on its own (as the "next" field, and as a login's user name).
+  html += "</select><small>The frame needs a 2.4 GHz network.</small></label>"
+          "<label>Password<input type=password name=password autocomplete=off autocapitalize=none "
+          "autocorrect=off spellcheck=false value=\"" + escapeHtml(s.password) + "\"></label>"
+          "<details><summary>My network is not in the list</summary><label>Its name<input type=text name=ssid2 "
+          "autocomplete=off autocapitalize=none autocorrect=off spellcheck=false></label></details>";
 
   html += "<h2>Birds</h2><label class=c><input type=radio name=source value=zip" + String(s.useStation ? "" : " checked") +
           "> Birds heard near a postal code</label><div class=row><label>Postal code<input type=text name=zip value=\"" +
