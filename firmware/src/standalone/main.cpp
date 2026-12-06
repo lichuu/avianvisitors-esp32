@@ -52,6 +52,10 @@ const uint8_t *pack = nullptr;
 // glass, takes its orders from the serial port instead of sleeping, and can
 // send that copy back: see bench.cpp and tools/bench.py.
 constexpr bool BENCH_BUILD = true;
+// These live in the clock's memory, the only RAM that survives deep sleep.
+RTC_DATA_ATTR int benchWakes = 0;         // wakes from deep sleep since power-up
+RTC_DATA_ATTR int benchWakeCause = 0;
+RTC_DATA_ATTR int64_t benchSleptAt = 0, benchWokeAt = 0;
 uint8_t *benchFrame = nullptr;   // the last picture sent to the panel
 bool benchPanel = false;         // also drive a real panel
 [[noreturn]] void benchConsole();
@@ -63,6 +67,9 @@ uint32_t sleepSeconds();
 
 void reallySleep() {
   uint32_t seconds = sleepSeconds();
+#ifdef BENCH
+  benchSleptAt = time(nullptr);
+#endif
   Serial.printf("sleeping %lu min\n", (unsigned long)(seconds + 59) / 60);
   Serial.flush();
   WiFi.disconnect(true);
@@ -444,7 +451,10 @@ void setup() {
   // On the bench nothing happens until it is asked for, except after the
   // console's `sleep`: that wake runs as a real one would, then comes back here.
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED) benchConsole();
-  Serial.printf("woke from deep sleep (cause %d)\n", esp_sleep_get_wakeup_cause());
+  benchWakes++;
+  benchWakeCause = esp_sleep_get_wakeup_cause();
+  benchWokeAt = time(nullptr);
+  Serial.printf("woke from deep sleep (cause %d)\n", benchWakeCause);
 #endif
   if (!pack) {
     Serial.println("no asset pack in flash: run `platformio run -e standalone -t uploadassets`");

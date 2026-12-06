@@ -143,26 +143,43 @@ def footer_font() -> bytes:
 
 def setup_screen() -> bytes:
     """Full-panel instructions shown while the frame waits to be set up:
-    the panel's own pixels, zlib-compressed."""
-    img = Image.new("RGB", (panel.WIDTH, panel.HEIGHT), PAPER)
-    draw = ImageDraw.Draw(img)
+    the panel's own pixels, zlib-compressed.
+
+    The lettering is solid black ink on dithered paper. Blended into the
+    paper and dithered with it, thin strokes and small type come out on the
+    glass as a scatter of dots (the collage's lettering is solid for the same
+    reason: see SOLID_INK in collage.cpp)."""
+    paper = Image.new("RGB", (panel.WIDTH, panel.HEIGHT), PAPER)
+    ink = Image.new("1", (panel.WIDTH, panel.HEIGHT), 0)
+    draw = ImageDraw.Draw(ink)
+    draw.fontmode = "1"   # no soft edges: a pixel is ink or it is not
     hand = os.path.join(capture.FRONTEND, "fonts", "Caveat.ttf")
     serif = next((p for p in ("/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
                               "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf") if os.path.exists(p)), hand)
+    bold = next((p for p in ("/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",) if os.path.exists(p)), serif)
 
-    def line(text, y, font, size, fill=(26, 26, 28)):
+    def line(text, y, font, size):
         f = ImageFont.truetype(font, size)
-        draw.text(((panel.WIDTH - draw.textlength(text, font=f)) / 2, y), text, font=f, fill=fill)
+        draw.text(((panel.WIDTH - draw.textlength(text, font=f)) / 2, y), text, font=f, fill=1)
 
-    line("Avian Visitors", 420, serif, 54, (120, 60, 56))
+    line("Avian Visitors", 420, bold, 54)
     line("Let's find your birds", 500, hand, 130)
     line("1.  On a phone, join the Wi-Fi network", 760, serif, 46)
     line("Avian Frame", 830, hand, 96)
     line("2.  A setup page opens. If it doesn't, visit", 990, serif, 46)
     line("http://192.168.4.1", 1060, hand, 96)
     line("3.  Choose your Wi-Fi and enter your postal code", 1220, serif, 46)
-    line("To return here later, hold the button on the back for three seconds.", 1420, serif, 34)
-    return zlib.compress(panel.pack(img, 0.6), 9)
+    line("To return here later, hold the button on the back for three seconds.", 1420, serif, 38)
+
+    packed = panel.pack(paper, 0.6)
+    codes = bytearray(panel.WIDTH * panel.HEIGHT)
+    codes[0::2] = bytes(b >> 4 for b in packed)
+    codes[1::2] = bytes(b & 0x0F for b in packed)
+    black = panel.CODES[0]
+    for at, lit in enumerate(ink.tobytes("raw", "L")):
+        if lit:
+            codes[at] = black
+    return zlib.compress(bytes(left << 4 | right for left, right in zip(codes[0::2], codes[1::2])), 9)
 
 
 def main():

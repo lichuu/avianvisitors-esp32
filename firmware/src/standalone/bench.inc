@@ -36,6 +36,15 @@ void benchStatus() {
   Serial.printf("redraw: %s (gap %d h, daily hour %d); allowed now: %s; a sleep now would last %lu min\n",
                 modes[settings.redrawMode], settings.redrawGapHours, settings.redrawHour,
                 redrawAllowed() ? "yes" : "no", (unsigned long)(sleepSeconds() + 59) / 60);
+  if (benchWakes) {
+    int64_t looked = state.getLong64("looked", 0), refreshed = state.getLong64("refreshed", 0);
+    Serial.printf("deep sleep: woke %d time(s); last slept %lld s, cause %d (%s); looked for birds %lld s after waking, last redraw %lld s %s it\n",
+                  benchWakes, (long long)(benchWokeAt - benchSleptAt), benchWakeCause,
+                  benchWakeCause == ESP_SLEEP_WAKEUP_TIMER ? "timer" : benchWakeCause == ESP_SLEEP_WAKEUP_EXT0 ? "button" : "other",
+                  (long long)(looked - benchWokeAt), (long long)llabs(refreshed - benchWokeAt), refreshed >= benchWokeAt ? "after" : "before");
+  } else {
+    Serial.println("deep sleep: not yet since power-up");
+  }
   Serial.printf("last birds: %s\n", state.getString("birds", "").length() ? "stored" : "none");
   Serial.printf("memory: heap %u free (low %u), psram %u free of %u\n", ESP.getFreeHeap(), ESP.getMinFreeHeap(),
                 ESP.getFreePsram(), ESP.getPsramSize());
