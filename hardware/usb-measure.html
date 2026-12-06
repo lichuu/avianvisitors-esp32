@@ -99,15 +99,15 @@
   <section class="item">
     <div>
       <h2><span class="n" data-step="plug">2</span>The bent plug</h2>
-      <p class="why">The cable's other end plugs into the board. Which way it bends decides whether the cable runs past the board
-        or doubles back over it.</p>
-      <svg id="plugDrawing" viewBox="0 0 700 220" role="img" aria-label="The bent plug held tip-away, cable leaving left or right"></svg>
+      <p class="why">Its direction is settled: it bends sideways, flat with the board, and USB-C goes in either way up, so
+        the cable can be sent towards the bottom edge whichever way it bends. What's left is its thickness. The plug goes into
+        the board's USB port on the parts side, so if it stands taller than the tallest part, the posts have to clear it instead.</p>
+      <svg id="plugDrawing" viewBox="0 0 700 248" role="img" aria-label="The board parts-side down with the plug in, and the measurement across both"></svg>
     </div>
     <form class="form" data-group="plug">
-      <label class="choice"><span>Hold the plug with its metal tip pointing away from you and the flat, wide side facing up
-        (the side with "TYPE-C" on it). The cable leaves to the…</span>
-        <select name="plug_bend"><option value="">?</option><option>left</option><option>right</option><option>up or down (bends over the wide side)</option></select></label>
-      <small class="why">A photo of the plug works just as well.</small>
+      <label class="field"><b>J2</b><span>Thickest point at the plug<small>plug the cable into the board, then calipers from the board's back to the far face of the plug's body</small></span>
+        <input type="number" step="0.05" min="0" name="plug_thickest" placeholder="?"></label>
+      <table class="result" id="plugChecks"></table>
     </form>
   </section>
 
@@ -203,12 +203,12 @@ const r2 = v => Math.round(v * 100) / 100;
 
 const STEPS = {
   board: () => val("button_push") && num("board_thickest") !== null && num("plunger_out") !== null && num("plunger_centre") !== null,
-  plug: () => !!val("plug_bend"),
+  plug: () => num("plug_thickest") !== null,
   antenna: () => !!val("antenna_kind") && (val("antenna_kind").startsWith("not sure") || (num("antenna_long") !== null && num("antenna_wide") !== null)),
   latch: () => !!val("latch"),
   finish: () => !!val("material"),
 };
-const NAMES = { board: "Driver board", plug: "Bent plug", antenna: "Antenna", latch: "Latch", finish: "Material" };
+const NAMES = { board: "Driver board", plug: "Plug thickness", antenna: "Antenna", latch: "Latch", finish: "Material" };
 
 function update() {
   const all = {};
@@ -229,16 +229,20 @@ function update() {
   document.getElementById("progress").innerHTML = pills.join("");
 
   // What the board numbers change.
-  const J = num("board_thickest"), K = num("plunger_out"), L = num("plunger_centre");
+  const J = num("board_thickest"), J2 = num("plug_thickest"), K = num("plunger_out"), L = num("plunger_centre");
   const rows = [];
-  if (J !== null) {
-    const tallest = J - MODEL.board_t, posts = r2(tallest + MODEL.clearance);
-    rows.push(["Tallest part", `${r2(tallest)} mm`]);
+  const limit = J === null ? null : Math.max(J, J2 ?? 0);
+  if (limit !== null) {
+    const tallest = limit - MODEL.board_t, posts = r2(tallest + MODEL.clearance);
+    rows.push([J2 !== null && J2 > J ? "Tallest thing (the plug)" : "Tallest part", `${r2(tallest)} mm`]);
     rows.push(["Posts", Math.abs(posts - MODEL.standoff) < 0.1 ? `<span class="ok">${MODEL.standoff} mm, as modelled</span>` : `<span class="bad">${MODEL.standoff} → ${posts} mm</span>`]);
   } else rows.push(["Posts", `<span class="bad">need J</span>`]);
   rows.push(["Press-tab reach", K === null ? `<span class="bad">need K</span>` : Math.abs(K - MODEL.plunger_out) < 0.1 ? `<span class="ok">as modelled</span>` : `<span class="bad">${MODEL.plunger_out} → ${K} mm</span>`]);
   rows.push(["Press-tab height", L === null ? `<span class="bad">need L</span>` : Math.abs(L - MODEL.plunger_below) < 0.1 ? `<span class="ok">as modelled</span>` : `<span class="bad">${MODEL.plunger_below} → ${L} mm</span>`]);
   document.getElementById("boardChecks").innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("");
+  document.getElementById("plugChecks").innerHTML = `<tr><td>Plug versus tallest part</td><td>${
+    J2 === null ? '<span class="bad">need J2</span>' : J === null ? '<span class="bad">need J too</span>'
+    : J2 > J ? `<span class="bad">plug is ${r2(J2 - J)} mm taller: the posts follow it</span>` : '<span class="ok">plug is not the tallest: no change</span>'}</td></tr>`;
 
   const lines = ["usb: done (C 6.5, D 15.25, F ~12, G 8, screws included)"];
   for (const el of controls()) lines.push(`${el.name} = ${el.value.trim() === "" ? "?" : el.value.trim().replace(/\n/g, " / ")}`);
@@ -284,20 +288,22 @@ function drawBoard(J, K, L) {
   document.getElementById("boardDrawing").innerHTML = p.join("");
 }
 
-// The bent plug, tip away from you, wide side up: the two ways it can go.
+// The board parts-side down with the bent plug in its port, seen from the side.
 function drawPlug() {
-  const p = [];
-  const plug = (cx, dir, label) => {
-    p.push(`<text x="${cx}" y="26" text-anchor="middle" style="font-weight:700">${label}</text>`);
-    p.push(`<rect x="${cx - 9}" y="40" width="18" height="34" rx="3" fill="#c9a24a" stroke="#1a1a1c"/>`);   // metal tip
-    p.push(`<rect x="${cx - 22}" y="72" width="44" height="64" rx="5" fill="#2b2b2d" stroke="#1a1a1c"/>`);   // body
-    p.push(`<text x="${cx}" y="108" text-anchor="middle" style="fill:#ddd;font-size:9px">TYPE-C</text>`);
-    const x0 = dir < 0 ? cx - 22 : cx + 22;
-    p.push(`<path d="M${x0},112 H${x0 + dir * 70} q${dir * 30},0 ${dir * 30},30 V200" fill="none" stroke="#2b2b2d" stroke-width="9" stroke-linecap="round"/>`);
-  };
-  plug(200, -1, "Cable leaves to the left");
-  plug(500, 1, "Cable leaves to the right");
-  p.push(`<text x="350" y="214" text-anchor="middle" class="note">metal tip pointing away from you, the side with TYPE-C on it facing up</text>`);
+  const S = 20, p = [], d = dims(p);
+  const table = 200, boardTop = 70, boardBottom = boardTop + 1.6 * S;
+  p.push(`<line x1="20" x2="680" y1="${table}" y2="${table}" stroke="#1a1a1c" stroke-width="2"/><text x="24" y="${table + 18}" class="note">table</text>`);
+  p.push(`<rect x="120" y="${boardTop}" width="330" height="${1.6 * S}" fill="#3a6e48" stroke="#1a1a1c"/><text x="285" y="${boardTop - 8}" text-anchor="middle" class="note">board (back facing up)</text>`);
+  p.push(`<rect x="300" y="${boardBottom}" width="130" height="${2.6 * S}" fill="#8a8a88" stroke="#1a1a1c"/><text x="365" y="${boardBottom + 30}" text-anchor="middle" style="fill:#fff">USB module</text>`);
+  // the plug: tongue into the port, body beyond the board's end, reaching down further
+  p.push(`<rect x="430" y="${boardBottom + 1.2 * S}" width="40" height="${0.8 * S}" fill="#c9a24a" stroke="#1a1a1c"/>`);
+  p.push(`<rect x="470" y="${boardBottom - 0.4 * S}" width="130" height="${table - boardBottom + 0.4 * S - 8}" rx="6" fill="#2b2b2d" stroke="#1a1a1c"/><text x="535" y="${boardBottom + 40}" text-anchor="middle" style="fill:#ddd">bent plug</text>`);
+  p.push(`<path d="M600,${boardBottom + 30} H625" stroke="#2b2b2d" stroke-width="9" stroke-linecap="round"/>`);
+  p.push(`<line x1="450" x2="667" y1="${boardTop}" y2="${boardTop}" stroke="#a53c38" stroke-dasharray="3 3"/>`);
+  d.v(662, boardTop, table - 8, "J2");
+  p.push(`<line x1="600" x2="667" y1="${table - 8}" y2="${table - 8}" stroke="#a53c38" stroke-dasharray="3 3"/>`);
+  p.push(`<text x="20" y="28" style="font-weight:700">Cable plugged in, board parts-side down: from the board's back to the plug's far face</text>`);
+  p.push(`<text x="20" y="236" class="note">If the plug's body is the thickest thing, it decides how tall the posts are.</text>`);
   document.getElementById("plugDrawing").innerHTML = p.join("");
 }
 
