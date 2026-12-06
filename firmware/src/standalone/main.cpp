@@ -134,13 +134,14 @@ bool show(uint8_t *frame, const String &signature) {
 #ifdef BENCH
   if (!benchFrame) benchFrame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));
   if (benchFrame) memcpy(benchFrame, frame, collage::FRAME_BYTES);
-  if (benchPanel && !el133uf1::show(frame)) {
-    Serial.println("panel push failed");
-    return false;
+  if (benchPanel) {
+    bool drawn = el133uf1::show(frame);
+    Serial.printf("panel: %s\n", el133uf1::lastReport());
+    if (!drawn) return false;
   }
 #else
   if (!el133uf1::show(frame)) {
-    Serial.println("panel push failed");
+    Serial.printf("panel push failed: %s\n", el133uf1::lastReport());
     return false;
   }
 #endif

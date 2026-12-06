@@ -104,7 +104,7 @@ bool benchShot() {
         error = "no asset pack in flash";
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
-        Serial.println("shot | panel on|off | portal | clear | erase | sleep | reboot");
+        Serial.println("shot | panel on|off | probe | portal | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
         Serial.println("      quietStart quietEnd pollMinutes");
       } else if (command == "status") {
@@ -132,6 +132,8 @@ bool benchShot() {
       } else if (command == "panel") {
         benchPanel = rest == "on";
         Serial.printf("panel %s\n", benchPanel ? "driven" : "not driven");
+      } else if (command == "probe") {
+        el133uf1::probe(Serial);
       } else if (command == "portal") {
         Serial.println("serving the setup page on the 'Avian Frame' network; restarts when saved");
         runPortal(settings);

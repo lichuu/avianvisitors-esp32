@@ -56,6 +56,13 @@ bool waitWhile(int level, uint32_t timeoutMs) {
 
 bool waitReady(uint32_t timeoutMs) { return waitWhile(LOW, timeoutMs); }
 
+// Where the last show() stopped, for whoever is watching the serial port.
+char report[96] = "not run";
+bool stopped(const char *step, uint32_t began) {
+  snprintf(report, sizeof report, "stopped at: %s (%lu ms in)", step, millis() - began);
+  return false;
+}
+
 // Seeed's T133A01 init sequence.
 bool init() {
   gpio_hold_dis(gpio_num_t(PIN_ENABLE));  // powerDown() pins it low through sleep
@@ -107,30 +114,83 @@ void sendHalf(uint8_t chip, const uint8_t *pixels) {
 }  // namespace
 
 bool show(const uint8_t *pixels) {
-  if (!init()) return false;
+  uint32_t began = millis();
+  if (!init()) return stopped("reset: the panel never signalled ready", began);
 
   command(BOTH, CCSET, {0x01});
-  if (!waitReady(5000)) return false;
+  if (!waitReady(5000)) return stopped("after the colour setting command", began);
   delay(10);
   sendHalf(LEFT, pixels);
   sendHalf(RIGHT, pixels);
+  uint32_t sent = millis() - began;
 
   command(BOTH, PON);
-  if (!waitReady(5000)) return false;
+  if (!waitReady(5000)) return stopped("power on: its supply never came up", began);
   delay(30);
 
   // The refresh takes around half a minute. Powering off before it finishes
   // can latch the panel into a fault, so wait for busy to assert, then clear.
   command(BOTH, DRF, {0x00});
-  bool started = !waitWhile(HIGH, 5000);
-  bool finished = started && waitReady(90000);
+  uint32_t asked = millis();
+  bool started = waitWhile(HIGH, 5000);    // true once BUSY goes low
+  if (!started) {
+    // Never went busy: either it ignored the command or it finished faster
+    // than we could look. Give it the time a refresh takes before powering off.
+    delay(30000);
+  } else if (!waitReady(90000)) {
+    return stopped("refresh: still busy after 90 s", began);
+  }
+  uint32_t refresh = millis() - asked;
   delay(30);
-  if (started && !finished) return false;
 
   command(BOTH, POF, {0x00});
   waitReady(5000);
   command(LEFT, DSLP, {0xA5});
-  return finished;
+  snprintf(report, sizeof report, "%s: data sent by %lu ms, refresh took %lu ms, %lu ms in all",
+           started ? "drawn" : "refresh never signalled busy", sent, refresh, millis() - began);
+  return started;
+}
+
+const char *lastReport() { return report; }
+
+void probe(Print &out) {
+  // BUSY read three ways tells a line nobody is driving from one held low.
+  auto busy = [&](const char *when) {
+    int levels[3];
+    const uint8_t modes[3] = {INPUT, INPUT_PULLUP, INPUT_PULLDOWN};
+    for (int i = 0; i < 3; i++) {
+      pinMode(PIN_BUSY, modes[i]);
+      delay(5);
+      levels[i] = digitalRead(PIN_BUSY);
+    }
+    pinMode(PIN_BUSY, INPUT);
+    const char *meaning = levels[1] != levels[2] ? "not driven (floating)" : levels[1] ? "driven high (ready)" : "driven low (busy)";
+    out.printf("  BUSY %s: plain %d, pulled up %d, pulled down %d -> %s\n", when, levels[0], levels[1], levels[2], meaning);
+  };
+  gpio_hold_dis(gpio_num_t(PIN_ENABLE));
+  for (int pin : {PIN_ENABLE, PIN_CS_LEFT, PIN_CS_RIGHT, PIN_DC, PIN_RESET}) pinMode(pin, OUTPUT);
+  digitalWrite(PIN_CS_LEFT, HIGH);
+  digitalWrite(PIN_CS_RIGHT, HIGH);
+  digitalWrite(PIN_RESET, HIGH);
+  digitalWrite(PIN_ENABLE, LOW);
+  delay(300);
+  busy("with the panel's power rail off");
+  digitalWrite(PIN_ENABLE, HIGH);
+  delay(300);
+  busy("300 ms after power on");
+  digitalWrite(PIN_RESET, LOW);
+  delay(30);
+  busy("while held in reset");
+  digitalWrite(PIN_RESET, HIGH);
+  uint32_t start = millis();
+  int last = -1;
+  while (millis() - start < 3000) {
+    int now = digitalRead(PIN_BUSY);
+    if (now != last) out.printf("  BUSY went %d at %lu ms after reset\n", now, millis() - start);
+    last = now;
+    delay(1);
+  }
+  busy("3 s after reset");
 }
 
 void powerDown() {

@@ -16,6 +16,13 @@ constexpr size_t FRAME_BYTES = WIDTH * HEIGHT / 2;
 // panel did not respond; the previous image then stays on the glass.
 bool show(const uint8_t *pixels);
 
+// What the last show() did, or the step it stopped at.
+const char *lastReport();
+
+// Reports what the panel's BUSY line does through power-on and reset, to tell
+// a panel that is not answering from one that is not there.
+void probe(Print &out);
+
 // Cuts the board's switched 3.3 V rail, which feeds the panel, and keeps it
 // off through deep sleep. The picture stays; show() turns the rail back on.
 void powerDown();
