@@ -79,6 +79,45 @@ bool topSpecies(const String &query, const uint8_t *pack, std::vector<Sighting> 
 
 }  // namespace
 
+bool nearbyStations(const String &zip, const String &country, float &lat, float &lon, std::vector<Station> &stations) {
+  Settings where;
+  where.zip = zip;
+  where.country = country;
+  if (!geocode(where, lat, lon)) return false;
+  stations.clear();
+  // Wide enough to find a few in the countryside; a town fills the first box.
+  for (int miles : {20, 60}) {
+    float dlat = miles / 69.0f;
+    float dlon = miles / (69.0f * max(0.2f, cosf(lat * DEG_TO_RAD)));
+    char query[320];
+    snprintf(query, sizeof query,
+             "{ stations(period: {count: %d, unit: \"day\"}, ne: {lat: %f, lon: %f}, sw: {lat: %f, lon: %f}, "
+             "first: 150) { nodes { id name coords { lat lon } } } }",
+             LOOKBACK_DAYS, lat + dlat, lon + dlon, lat - dlat, lon - dlon);
+    JsonDocument body, reply;
+    body["query"] = query;
+    String text;
+    serializeJson(body, text);
+    if (!request(BIRDWEATHER, &text, reply) || !reply["data"]["stations"]["nodes"].is<JsonArray>()) return false;
+    stations.clear();
+    for (JsonVariant node : reply["data"]["stations"]["nodes"].as<JsonArray>()) {
+      if (node["coords"]["lat"].isNull() || node["id"].isNull()) continue;
+      Station s;
+      s.id = node["id"].as<String>();
+      s.name = node["name"] | "";
+      s.lat = node["coords"]["lat"];
+      s.lon = node["coords"]["lon"];
+      float north = (s.lat - lat) * 69.0f, east = (s.lon - lon) * 69.0f * cosf(lat * DEG_TO_RAD);
+      s.miles = sqrtf(north * north + east * east);
+      stations.push_back(s);
+    }
+    if (stations.size() >= 3) break;
+  }
+  std::sort(stations.begin(), stations.end(), [](const Station &a, const Station &b) { return a.miles < b.miles; });
+  if (stations.size() > 40) stations.resize(40);
+  return true;
+}
+
 String postalState() {
   Preferences cache;
   cache.begin("geocode", true);

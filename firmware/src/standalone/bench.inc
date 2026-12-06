@@ -111,7 +111,7 @@ bool benchShot() {
         error = "no asset pack in flash";
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
-        Serial.println("shot | panel on|off | probe | net | portal | clear | erase | sleep | reboot");
+        Serial.println("shot | panel on|off | probe | net | stations <zip> | page | portal | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
         Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
@@ -140,18 +140,46 @@ bool benchShot() {
       } else if (command == "panel") {
         benchPanel = rest == "on";
         Serial.printf("panel %s\n", benchPanel ? "driven" : "not driven");
+      } else if (command == "page") {
+        // The setup page as the portal would serve it, between two marker lines.
+        Serial.println("PAGE-BEGIN");
+        Serial.println(setupPage(settings, {settings.ssid.length() ? settings.ssid : String("Home Wi-Fi"), "Neighbour"}));
+        Serial.println("PAGE-END");
+      } else if (command == "stations") {
+        // stations <postal code> [country]: what "Find stations" would list. Needs Wi-Fi.
+        int split = rest.indexOf(' ');
+        String zip = split < 0 ? rest : rest.substring(0, split), country = split < 0 ? "us" : rest.substring(split + 1);
+        bool networkTime = false;
+        float lat = 0, lon = 0;
+        std::vector<Station> stations;
+        if (!zip.length()) error = "give a postal code";
+        else if (!connect(networkTime)) error = "could not join Wi-Fi";
+        else if (!nearbyStations(zip, country, lat, lon, stations)) error = "lookup failed";
+        else {
+          Serial.printf("%u stations around %.3f, %.3f\n", unsigned(stations.size()), lat, lon);
+          for (const Station &s : stations) Serial.printf("  %5.1f mi  %s\n", s.miles, s.name.c_str());
+        }
       } else if (command == "clock") {
         timeval at = {time_t(rest.toInt()), 0};
         if (at.tv_sec < CLOCK_IS_SET) error = "give the time as unix seconds";
         else settimeofday(&at, nullptr);
       } else if (command == "net") {
-        // Join Wi-Fi and say what the network handed out and what resolves.
+        // Every access point carrying the saved network, then join and say
+        // what the network handed out and what resolves.
+        WiFi.mode(WIFI_STA);
+        int found = WiFi.scanNetworks();
+        for (int i = 0; i < found; i++) {
+          if (WiFi.SSID(i) == settings.ssid) {
+            Serial.printf("  access point %s: %d dBm, channel %d\n", WiFi.BSSIDstr(i).c_str(), WiFi.RSSI(i), WiFi.channel(i));
+          }
+        }
+        WiFi.scanDelete();
         bool networkTime = false;
         if (!connect(networkTime)) {
           error = "could not join Wi-Fi";
         } else {
-          Serial.printf("ip %s, gateway %s, mask %s, rssi %d dBm, channel %d\n", WiFi.localIP().toString().c_str(),
-                        WiFi.gatewayIP().toString().c_str(), WiFi.subnetMask().toString().c_str(), WiFi.RSSI(), WiFi.channel());
+          Serial.printf("joined %s: ip %s, gateway %s, rssi %d dBm, channel %d\n", WiFi.BSSIDstr().c_str(),
+                        WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str(), WiFi.RSSI(), WiFi.channel());
           Serial.printf("dns %s and %s, clock %s\n", WiFi.dnsIP(0).toString().c_str(), WiFi.dnsIP(1).toString().c_str(),
                         networkTime ? "set" : "not set");
           for (const char *host : {"app.birdweather.com", "api.zippopotam.us", "pool.ntp.org", "example.com"}) {

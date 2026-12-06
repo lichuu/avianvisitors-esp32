@@ -4,6 +4,10 @@
 #include <WebServer.h>
 #include <WiFi.h>
 
+#include <ArduinoJson.h>
+#include <vector>
+
+#include "birds.h"
 #include "setup_page.h"
 
 namespace {
@@ -42,7 +46,43 @@ Settings fromForm(WebServer &form, Settings next) {
 
 }  // namespace
 
+// Joins the owner's Wi-Fi (the frame's own network stays up), asks BirdWeather
+// for the stations near a postal code, and returns the page's JSON.
+static String findStations(const String &ssid, const String &password, const String &zip, const String &country) {
+  JsonDocument out;
+  out["state"] = "done";
+  if (WiFi.status() != WL_CONNECTED || WiFi.SSID() != ssid) {
+    WiFi.begin(ssid.c_str(), password.c_str());
+    uint32_t start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) delay(100);
+  }
+  float lat = 0, lon = 0;
+  std::vector<Station> stations;
+  if (WiFi.status() != WL_CONNECTED) {
+    out["error"] = "The frame could not join that Wi-Fi. Check the password, and that it is a 2.4 GHz network.";
+  } else if (!nearbyStations(zip, country, lat, lon, stations)) {
+    out["error"] = "The frame is online but could not look that postal code up. Check it and the country, then try again.";
+  } else {
+    out["lat"] = lat;
+    out["lon"] = lon;
+    JsonArray list = out["stations"].to<JsonArray>();
+    for (const Station &s : stations) {
+      JsonObject row = list.add<JsonObject>();
+      row["id"] = s.id;
+      row["name"] = s.name;
+      row["lat"] = s.lat;
+      row["lon"] = s.lon;
+      row["miles"] = roundf(s.miles * 10) / 10;
+    }
+  }
+  String text;
+  serializeJson(out, text);
+  return text;
+}
+
 void runPortal(Settings &settings) {
+  String lookupSsid, lookupPassword, lookupZip, lookupCountry, lookupResult = "{\"state\":\"idle\"}";
+  bool lookupPending = false;
   WiFi.mode(WIFI_AP_STA);
   std::vector<String> networks;
   int found = WiFi.scanNetworks();
@@ -82,6 +122,24 @@ void runPortal(Settings &settings) {
                                          "again and re-enter it.</p>"));
     saved = true;
   });
+  // "Find stations": answer at once, do the slow part in the loop below, and
+  // let the page poll. See STATION_PICKER in setup_page.cpp.
+  server.on("/stations", HTTP_POST, [&] {
+    lastVisit = millis();
+    lookupSsid = server.arg("ssid");
+    lookupPassword = server.arg("password");
+    lookupZip = server.arg("zip");
+    lookupCountry = server.arg("country");
+    lookupCountry.toLowerCase();
+    if (lookupCountry.length() != 2) lookupCountry = "us";
+    lookupResult = "{\"state\":\"working\"}";
+    lookupPending = true;
+    server.send(202, "application/json", lookupResult);
+  });
+  server.on("/stations", HTTP_GET, [&] {
+    lastVisit = millis();
+    server.send(200, "application/json; charset=utf-8", lookupResult);
+  });
   server.onNotFound([&] {
     server.sendHeader("Location", "http://" + address.toString() + "/");
     server.send(302, "text/plain", "");
@@ -92,6 +150,11 @@ void runPortal(Settings &settings) {
   while (millis() - lastVisit < IDLE_TIMEOUT_MS) {
     dns.processNextRequest();
     server.handleClient();
+    if (lookupPending) {
+      lookupPending = false;
+      lookupResult = findStations(lookupSsid, lookupPassword, lookupZip, lookupCountry);
+      lastVisit = millis();
+    }
     if (saved) {
       delay(1500);  // let the confirmation page reach the phone
       ESP.restart();

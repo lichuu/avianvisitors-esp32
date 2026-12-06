@@ -20,6 +20,7 @@
 #include "birds.h"
 #include "portal.h"
 #include "settings.h"
+#include "setup_page.h"
 #include "timezone.h"
 #include "update.h"
 
@@ -339,6 +340,9 @@ void noteFailure(bool wifi) {
 // Joins the saved network and asks the network for the time.
 bool connect(bool &networkTime) {
   WiFi.mode(WIFI_STA);
+  // A home with several access points: join the one heard best, not the first found.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   WiFi.begin(settings.ssid.c_str(), settings.password.c_str());
   uint32_t start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_TIMEOUT_MS) delay(100);

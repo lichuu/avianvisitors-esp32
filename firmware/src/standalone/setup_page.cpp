@@ -26,7 +26,86 @@ input[type=text],input[type=password],input[type=number],select{display:block;wi
 label.c{font-weight:400}details{margin:6px 0 14px}summary{cursor:pointer;color:#6d6a5e;margin-bottom:14px}small{display:block;font-weight:400;color:#6d6a5e;margin-top:3px}
 .row{display:flex;gap:14px}.row label{flex:1}
 button{width:100%;margin-top:12px;padding:13px;font:inherit;border:0;border-radius:4px;background:#1a1a1c;color:#efece0}
+button.second{margin:0 0 14px;background:none;color:#1a1a1c;border:1px solid #1a1a1c}
+#found{margin:0 0 10px;color:#6d6a5e}#map svg{display:block;width:100%;background:#f7f5ec;border:1px solid #d3cfbf;border-radius:6px}
+#map text{font:11px system-ui,sans-serif;fill:#6d6a5e}#map circle.s{fill:#1a1a1c}#map circle.on{fill:#a53c38}
+#list button{display:flex;justify-content:space-between;gap:10px;margin:6px 0 0;padding:10px;background:#fff;color:#1a1a1c;border:1px solid #d3cfbf;text-align:left}
+#list button.on{border-color:#a53c38;box-shadow:inset 0 0 0 1px #a53c38}#list small{margin:0;white-space:nowrap}
 </style>)";
+
+// "Find stations": the phone is on the frame's own network and cannot reach
+// the internet, so the frame joins the home Wi-Fi itself, asks BirdWeather,
+// and hands the answer back. Joining can move the frame's network to another
+// channel and drop the phone for a moment, so the page asks, then keeps
+// polling until the answer is there.
+constexpr char STATION_PICKER[] PROGMEM = R"(<script>
+(function () {
+  var form = document.forms[0], find = document.getElementById('find'), found = document.getElementById('found');
+  var map = document.getElementById('map'), list = document.getElementById('list'), stations = [], waiting = 0;
+  function say(text) { found.hidden = false; found.textContent = text; }
+  function choose(id) {
+    form.station.value = id;
+    form.source.value = 'station';
+    [].forEach.call(document.querySelectorAll('[data-id]'), function (el) { el.classList.toggle('on', el.dataset.id === id); });
+  }
+  function draw(data) {
+    stations = data.stations;
+    if (!stations.length) { say('No BirdWeather stations have been heard from near there this week.'); return; }
+    var reach = Math.max(2, stations[stations.length - 1].miles) * 1.12, c = 160, scale = 150 / reach, k = Math.cos(data.lat * Math.PI / 180);
+    var ring = reach > 30 ? 20 : reach > 12 ? 10 : reach > 6 ? 5 : 2, svg = '<svg viewBox="0 0 320 320">';
+    for (var r = ring; r < reach; r += ring) {
+      svg += '<circle cx=' + c + ' cy=' + c + ' r=' + (r * scale) + ' fill=none stroke=#d3cfbf />' +
+             '<text x=' + (c + 3) + ' y=' + (c - r * scale - 3) + '>' + r + ' mi</text>';
+    }
+    svg += '<path d="M' + (c - 6) + ' ' + c + 'h12M' + c + ' ' + (c - 6) + 'v12" stroke=#a53c38 stroke-width=2 />';
+    stations.forEach(function (s) {
+      var x = c + (s.lon - data.lon) * 69 * k * scale, y = c - (s.lat - data.lat) * 69 * scale;
+      svg += '<circle class=s data-id="' + s.id + '" cx=' + x + ' cy=' + y + ' r=5 />' +
+             '<circle data-pick="' + s.id + '" cx=' + x + ' cy=' + y + ' r=14 fill=transparent />';
+    });
+    map.innerHTML = svg + '</svg>';
+    list.textContent = '';
+    stations.forEach(function (s) {
+      var b = document.createElement('button'), miles = document.createElement('small');
+      b.type = 'button'; b.dataset.id = s.id; b.dataset.pick = s.id;
+      b.textContent = s.name || 'Station ' + s.id;
+      miles.textContent = (s.miles < 10 ? s.miles.toFixed(1) : Math.round(s.miles)) + ' mi';
+      b.appendChild(miles); list.appendChild(b);
+    });
+    say(stations.length + ' stations heard from this week. The cross is the postal code; tap a dot or a name.');
+    if (form.station.value) choose(form.station.value);
+  }
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest ? e.target.closest('[data-pick]') : null;
+    if (el) choose(el.dataset.pick);
+  });
+  function poll() {
+    var x = new XMLHttpRequest();
+    x.timeout = 4000;
+    x.onload = function () {
+      var data; try { data = JSON.parse(x.responseText); } catch (e) { data = { state: 'working' }; }
+      if (data.state === 'done') { find.disabled = false; if (data.error) say(data.error); else draw(data); }
+      else again();
+    };
+    x.onerror = x.ontimeout = again;
+    x.open('GET', '/stations'); x.send();
+  }
+  function again() {
+    if (++waiting > 40) { find.disabled = false; say('The frame did not answer. Check you are still on the Avian Frame network and try again.'); return; }
+    setTimeout(poll, 1500);
+  }
+  find.addEventListener('click', function () {
+    var ssid = form.ssid2.value.trim() || form.ssid.value, zip = form.zip.value.trim();
+    if (!ssid || !zip) { say('Choose your Wi-Fi and enter a postal code first.'); return; }
+    find.disabled = true; waiting = 0; map.textContent = ''; list.textContent = '';
+    say('Joining your Wi-Fi and asking BirdWeather. This takes about twenty seconds, and your phone may drop off the Avian Frame network for a moment.');
+    var x = new XMLHttpRequest(), body = ['ssid=' + encodeURIComponent(ssid), 'password=' + encodeURIComponent(form.password.value),
+      'zip=' + encodeURIComponent(zip), 'country=' + encodeURIComponent(form.country.value)].join('&');
+    x.timeout = 4000; x.onload = x.onerror = x.ontimeout = again;
+    x.open('POST', '/stations'); x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded'); x.send(body);
+  });
+})();
+</script>)";
 
 String option(const String &value, const String &label, bool selected) {
   return "<option value=\"" + escapeHtml(value) + "\"" + (selected ? " selected>" : ">") + escapeHtml(label) + "</option>";
@@ -81,7 +160,9 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
           "<label class=c><input type=radio name=source value=station" + String(s.useStation ? " checked" : "") +
           "> Birds heard by one BirdWeather station</label><label>Station number<input type=text inputmode=numeric "
           "name=station value=\"" + escapeHtml(s.station) +
-          "\"><small>The number at the end of the station's page on app.birdweather.com.</small></label>"
+          "\"><small>The number at the end of the station's page on app.birdweather.com, or pick one below.</small></label>"
+          "<button type=button id=find class=second>Find stations near this postal code</button>"
+          "<p id=found hidden></p><div id=map></div><div id=list></div>"
           "<label class=c><input type=checkbox name=names" + String(s.names ? " checked" : "") + "> Write each bird's name</label>"
           "<label class=c><input type=checkbox name=eyebrow" + String(s.eyebrow ? " checked" : "") +
           "> Show &ldquo;Avian Visitors&rdquo; above the title</label>";
@@ -113,5 +194,6 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
           "> The frame has its mat in<small>Untick to draw right to the panel's edges.</small></label></details>";
 
   html += "<button>Save and show my birds</button></form></main>";
+  html += FPSTR(STATION_PICKER);
   return html;
 }
