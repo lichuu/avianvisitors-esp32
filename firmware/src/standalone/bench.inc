@@ -183,8 +183,13 @@ bool benchShot() {
           }
         }
       } else if (command == "battery") {
+        // battery            measure
+        // battery <mV>       pretend that reading from now on (0 = no battery)
+        // battery real       measure again
+        if (rest == "real") battery::pretend() = -1;
+        else if (rest.length()) battery::pretend() = rest.toInt();
         int mv = battery::millivolts();
-        if (mv) Serial.printf("  battery: %d mV, about %d%%\n", mv, battery::percent(mv));
+        if (mv) Serial.printf("  battery: %d mV, about %d%%%s\n", mv, battery::percent(mv), battery::pretend() >= 0 ? " (pretend)" : "");
         else Serial.println("  battery: none connected");
       } else if (command == "clock") {
         timeval at = {time_t(rest.toInt()), 0};

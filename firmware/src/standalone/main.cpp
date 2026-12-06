@@ -236,6 +236,21 @@ void setupMode() {
   runPortal(settings);  // restarts if the owner saves
 }
 
+// True if the picture should carry the "battery low" line. A frame on a cable
+// with no battery reads as no battery, and never does.
+int lowDecided = -1;   // decided once per run: the radio pulls the voltage down
+bool lowBattery() {
+  int &decided = lowDecided;
+  if (decided < 0) {
+    int mv = battery::millivolts();
+    Preferences state;
+    state.begin("state", true);
+    bool showing = state.getBool("lowShown", false);
+    decided = mv && battery::percent(mv) < (showing ? battery::RECOVERED_PERCENT : battery::LOW_PERCENT);
+  }
+  return decided;
+}
+
 // Upstream's signature: the species set plus a coarse bracket of each count,
 // so the panel redraws when the picture would differ, not on every new call.
 String signatureOf(const std::vector<Sighting> &birds) {
@@ -252,7 +267,7 @@ String signatureOf(const std::vector<Sighting> &birds) {
     hash = (hash ^ 0xFF) * 0x100000001B3ULL;
   };
   mix(String(DRAWING_REVISION) + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
-      (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-"));
+      (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-"));
   for (const String &part : parts) mix(part);
   char hex[17];
   snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(hash));
@@ -374,6 +389,13 @@ bool connect(bool &networkTime) {
 // `redraw` draws the picture even if the birds have not changed, so a press
 // of the button always shows that something happened.
 void run(bool redraw) {
+  lowDecided = -1;
+  {
+    // The battery note appearing or going is worth a redraw whatever the schedule says.
+    Preferences state;
+    state.begin("state", true);
+    if (lowBattery() != state.getBool("lowShown", false)) redraw = true;
+  }
   if (!redraw && !redrawAllowed()) {
     Serial.println("not time to redraw yet; skip");
     return;
@@ -426,11 +448,17 @@ void run(bool redraw) {
     footer = date;
     footer.replace("  ", " ");  // %e pads single-digit days
   }
+  bool low = lowBattery();
+  if (low) footer += footer.length() ? ". Battery low: plug the cable in underneath." : "Battery low: plug the cable in underneath.";
   state.putString("birds", listOf(birds));
   state.putUInt("seed", seed);
   state.putBool("noted", false);
   state.end();
-  if (draw(birds, seed, footer, signature)) Serial.println("panel updated");
+  if (draw(birds, seed, footer, signature)) {
+    Serial.println("panel updated");
+    state.begin("state");
+    state.putBool("lowShown", low);
+  }
 }
 
 #ifdef BENCH

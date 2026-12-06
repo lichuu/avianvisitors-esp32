@@ -5,9 +5,20 @@
 
 namespace battery {
 
+// Below LOW_PERCENT the frame says so on the picture; the note stays until the cell is
+// back above RECOVERED_PERCENT, so a level hovering at the line does not flicker the panel.
+constexpr int LOW_PERCENT = 15, RECOVERED_PERCENT = 30;
+
+// For the bench: a pretend reading in millivolts, or -1 to measure.
+inline int &pretend() {
+  static int mv = -1;
+  return mv;
+}
+
 // The EE02 board halves the battery voltage onto GPIO 1; GPIO 6 is its
 // measuring switch. Returns millivolts, or 0 with no battery connected.
 inline int millivolts() {
+  if (pretend() >= 0) return pretend();
   const int ADC = 1, ENABLE = 6;
   pinMode(ENABLE, OUTPUT);
   digitalWrite(ENABLE, HIGH);

@@ -1,5 +1,7 @@
 #include "setup_page.h"
 
+#include "battery.h"
+
 namespace {
 
 struct Zone {
@@ -26,6 +28,7 @@ input[type=text],input[type=password],input[type=number],select{display:block;wi
 label.c{font-weight:400}details{margin:6px 0 14px}summary{cursor:pointer;color:#6d6a5e;margin-bottom:14px}small{display:block;font-weight:400;color:#6d6a5e;margin-top:3px}
 .row{display:flex;gap:14px}.row label{flex:1}
 button{width:100%;margin-top:12px;padding:13px;font:inherit;border:0;border-radius:4px;background:#1a1a1c;color:#efece0}
+p.batt{margin:-12px 0 18px;color:#6d6a5e}
 button.second{margin:0 0 14px;background:none;color:#1a1a1c;border:1px solid #1a1a1c}
 #found{margin:0 0 10px;color:#6d6a5e}#map .view{position:relative;overflow:hidden;background:#e4e1d5;border:1px solid #d3cfbf;border-radius:6px}
 #map img{position:absolute;width:256px;height:256px}#map svg{position:absolute;inset:0;width:100%;height:100%}
@@ -167,7 +170,13 @@ String messagePage(const String &heading, const String &html) {
 
 String setupPage(const Settings &s, const std::vector<String> &networks) {
   String html = FPSTR(STYLE);
-  html += "<main><p class=pre>Avian Visitors</p><h1>Set up your frame</h1><form method=post action=/save>";
+  html += "<main><p class=pre>Avian Visitors</p><h1>Set up your frame</h1>";
+  if (int mv = battery::millivolts()) {
+    int level = battery::percent(mv);
+    html += "<p class=batt>Battery about " + String(level) + "%" +
+            String(level < battery::LOW_PERCENT ? ": low, plug the cable in underneath" : "") + "</p>";
+  }
+  html += "<form method=post action=/save>";
 
   html += "<h2>Wi-Fi</h2><label>Network<select name=ssid>";
   bool listed = false;
