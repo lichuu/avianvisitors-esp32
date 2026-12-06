@@ -2,181 +2,324 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>USB cable measurements</title>
+<title>Cover print: what's left</title>
 <style>
   :root { --paper: #efece0; --ink: #1a1a1c; --soft: #6d6a5e; --line: #d3cfbf; --card: #f7f5ec; --red: #a53c38; --green: #3a6e48; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
-  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; display: grid; grid-template-columns: 1fr 380px; gap: 32px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-  header { grid-column: 1 / -1; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
   header p { margin: 0; font: italic 15px Georgia, serif; color: var(--red); letter-spacing: .08em; }
   h1 { margin: 0 0 4px; font: 700 26px Georgia, serif; letter-spacing: .08em; text-transform: uppercase; }
-  header p.lede { margin: 0; color: var(--soft); max-width: 72ch; font: 15px/1.45 system-ui, sans-serif; letter-spacing: 0; }
-  h2 { margin: 22px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); font: 700 13px Georgia, serif; letter-spacing: .12em; text-transform: uppercase; }
-  h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-  .field { display: grid; grid-template-columns: 26px 1fr 96px; gap: 8px; align-items: center; margin-bottom: 7px; }
+  header p.lede { margin: 0; color: var(--soft); max-width: 78ch; font: 15px/1.45 system-ui, sans-serif; letter-spacing: 0; }
+  .progress { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 6px; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: 13px; border: 1px solid var(--line); background: var(--card); }
+  .pill.done { color: var(--green); border-color: #a9c7b1; }
+  .pill.todo { color: var(--red); border-color: #d9a09c; background: #fdeceb; }
+  .item { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+  @media (max-width: 900px) { .item { grid-template-columns: 1fr; } }
+  h2 { margin: 0 0 4px; font: 700 15px Georgia, serif; letter-spacing: .1em; text-transform: uppercase; display: flex; align-items: center; gap: 10px; }
+  h2 .n { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--red); color: #fff; font: 700 13px system-ui, sans-serif; letter-spacing: 0; }
+  h2 .n.ok { background: var(--green); }
+  .why { margin: 0 0 10px; color: var(--soft); font-size: 14px; max-width: 70ch; }
+  .field { display: grid; grid-template-columns: 26px 1fr 96px; gap: 8px; align-items: center; margin-bottom: 8px; }
   .field b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--red); color: #fff; font-size: 12px; }
-  .field span small { display: block; color: var(--soft); font-size: 12px; line-height: 1.25; }
-  input, select { width: 100%; padding: 6px 8px; font: inherit; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
-  input { text-align: right; }
+  .field span small, .choice small { display: block; color: var(--soft); font-size: 12px; line-height: 1.25; }
+  .choice { display: block; margin-bottom: 10px; }
+  .choice > span { display: block; margin-bottom: 4px; }
+  input, select, textarea.text { width: 100%; padding: 6px 8px; font: inherit; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+  input[type=number] { text-align: right; }
   input.guess { background: #fff7e0; border-color: #d9b860; }
-  input:placeholder-shown { background: #fdeceb; border-color: #d9a09c; }
-  .choice { display: grid; grid-template-columns: 1fr 170px; gap: 8px; align-items: center; margin-bottom: 7px; }
-  .key { font-size: 12px; color: var(--soft); margin: 10px 0 0; }
-  .key i { display: inline-block; width: 12px; height: 12px; border: 1px solid; vertical-align: -2px; margin: 0 4px 0 10px; }
+  input[type=number]:placeholder-shown, select.empty { background: #fdeceb; border-color: #d9a09c; }
   svg { width: 100%; height: auto; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
-  svg text { font: 11px system-ui, sans-serif; fill: var(--ink); }
-  svg .dim { stroke: var(--red); stroke-width: 1; fill: none; }
-  svg .note { fill: var(--soft); }
-  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
-  td { padding: 5px 0; border-bottom: 1px solid var(--line); }
-  td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  svg text { font: 12px system-ui, sans-serif; fill: var(--ink); }
+  svg .dim { stroke: var(--red); stroke-width: 1.2; fill: none; }
+  svg .note { fill: var(--soft); font-size: 11px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
   .ok { color: var(--green); font-weight: 600; } .bad { color: var(--red); font-weight: 600; }
-  textarea { width: 100%; height: 190px; font: 12px ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  .result { margin-top: 10px; }
+  #out { width: 100%; height: 230px; font: 12px ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
   button { font: inherit; margin-top: 8px; padding: 8px 16px; border: 0; border-radius: 4px; background: var(--ink); color: var(--paper); cursor: pointer; }
+  .key { font-size: 12px; color: var(--soft); margin: 8px 0 0; }
+  .key i { display: inline-block; width: 12px; height: 12px; border: 1px solid; vertical-align: -2px; margin: 0 4px 0 10px; }
+  details summary { cursor: pointer; color: var(--soft); font-size: 14px; }
 </style>
 
 <main>
   <header>
     <p>Avian Visitors</p>
-    <h1>USB cable measurements</h1>
-    <p class="lede">The panel-mount extension cable: a small plate with two threaded holes and the USB-C socket in its
-      face, the body and cable going straight back behind it, and a right-angle plug on the other end for the board.
-      The drawings follow the numbers on the right. Yellow boxes are from the listing or my estimates; pink ones I need.</p>
+    <h1>Cover print: what's left</h1>
+    <p class="lede">Everything the printed back still needs before the test piece. Pink boxes are the ones I need;
+      yellow ones are guesses you can correct. What you type is kept if you reload. When you're done, copy the box at
+      the bottom into the chat.</p>
+    <div class="progress" id="progress"></div>
   </header>
 
-  <section>
-    <svg id="drawing" viewBox="0 0 760 590" role="img" aria-label="The panel-mount socket seen face-on, from above and from the side"></svg>
-    <h2>What the numbers say</h2>
-    <table id="checks"></table>
-    <h2>Send these back</h2>
-    <textarea id="out" readonly></textarea>
-    <button id="copy" type="button">Copy</button> <span id="copied" class="ok" hidden>Copied</span>
+  <!-- 0. done -->
+  <section class="item">
+    <div>
+      <h2><span class="n ok">✓</span>USB extension: done</h2>
+      <p class="why">Measured and photographed. The socket's pocket, screw slots and channel in the model now use these numbers.</p>
+      <table>
+        <tr><td>Plate, 25 × 8 mm (listing)</td><td class="ok">fits the 10 mm edge flush</td></tr>
+        <tr><td>Plate thickness 6.5 mm (measured)</td><td class="ok">pocket deepened from 6</td></tr>
+        <tr><td>Screw spacing 15.25 mm (measured)</td><td class="ok">slots moved from 16.5</td></tr>
+        <tr><td>Block behind: about 12 wide (photo) × 8 tall (measured)</td><td class="ok">fits its 13.5 × 8.75 channel</td></tr>
+        <tr><td>Overall depth 34.5 mm (listing, photo agrees)</td><td class="ok">fits</td></tr>
+        <tr><td>Screws</td><td class="ok">included</td></tr>
+      </table>
+    </div>
+    <div></div>
   </section>
 
-  <form id="form">
-    <h2>The plate</h2>
-    <div id="plate"></div>
-    <h2>Screw holes</h2>
-    <div id="holes"></div>
-    <h2>The body behind the plate</h2>
-    <div id="body"></div>
-    <h2>No measuring needed</h2>
-    <label class="choice"><span>Plug end: tip pointing away, wide side up, the cable leaves</span>
-      <select name="bend"><option value="">?</option><option>to the side (stays flat)</option><option>up or down</option></select></label>
-    <label class="choice"><span>Screws came with it</span>
-      <select name="screws"><option value="">?</option><option>yes</option><option>no</option></select></label>
-    <p class="key"><i style="background:#fff;border-color:var(--line)"></i>measured
-      <i style="background:#fff7e0;border-color:#d9b860"></i>listing or estimate; correct it if yours differs
-      <i style="background:#fdeceb;border-color:#d9a09c"></i>not measured yet</p>
-  </form>
+  <!-- 1. board -->
+  <section class="item">
+    <div>
+      <h2><span class="n" data-step="board">1</span>The driver board</h2>
+      <p class="why">The board sits upside down in the cover, parts facing the cover's back, on four little posts. The posts have
+        to be taller than its tallest part, and the cover's two press-tabs have to land on the side buttons.</p>
+      <svg id="boardDrawing" viewBox="0 0 700 300" role="img" aria-label="The board lying parts-side down, with the three measurements"></svg>
+    </div>
+    <form class="form" data-group="board">
+      <label class="choice"><span>Which way do the two buttons push?</span>
+        <select name="button_push"><option value="">?</option><option>sideways, in from the board's edge</option><option>down, on the board's face</option></select>
+        <small>I've assumed sideways. If they push down, the press-tabs move to the back face instead.</small></label>
+      <label class="field"><b>J</b><span>Thickest point<small>calipers across the board plus its tallest part (I've assumed about 6.5)</small></span>
+        <input type="number" step="0.05" min="0" name="board_thickest" placeholder="?"></label>
+      <label class="field"><b>K</b><span>Button sticks out<small>past the board's edge, to the tip of the plunger (I've assumed 1.2)</small></span>
+        <input type="number" step="0.05" min="0" name="plunger_out" placeholder="?"></label>
+      <label class="field"><b>L</b><span>Button height<small>board surface to the middle of the plunger (I've assumed 1.75)</small></span>
+        <input type="number" step="0.05" min="0" name="plunger_centre" placeholder="?"></label>
+      <table class="result" id="boardChecks"></table>
+    </form>
+  </section>
+
+  <!-- 2. plug -->
+  <section class="item">
+    <div>
+      <h2><span class="n" data-step="plug">2</span>The bent plug</h2>
+      <p class="why">The cable's other end plugs into the board. Which way it bends decides whether the cable runs past the board
+        or doubles back over it.</p>
+      <svg id="plugDrawing" viewBox="0 0 700 220" role="img" aria-label="The bent plug held tip-away, cable leaving left or right"></svg>
+    </div>
+    <form class="form" data-group="plug">
+      <label class="choice"><span>Hold the plug with its metal tip pointing away from you and the flat, wide side facing up
+        (the side with "TYPE-C" on it). The cable leaves to the…</span>
+        <select name="plug_bend"><option value="">?</option><option>left</option><option>right</option><option>up or down (bends over the wide side)</option></select></label>
+      <small class="why">A photo of the plug works just as well.</small>
+    </form>
+  </section>
+
+  <!-- 3. antenna -->
+  <section class="item">
+    <div>
+      <h2><span class="n" data-step="antenna">3</span>The Wi-Fi antenna</h2>
+      <p class="why">The board only gets a usable signal with its antenna attached, and the cover has no place for it yet.
+        It wants to sit flat against the cover, away from the battery and the panel's metal back, near an edge.</p>
+    </div>
+    <form class="form" data-group="antenna">
+      <label class="choice"><span>What kind is it?</span>
+        <select name="antenna_kind"><option value="">?</option><option>flat flexible strip, sticky back</option><option>small rod or stick</option><option>not sure (send a photo)</option></select></label>
+      <label class="field"><b>M</b><span>Antenna length<small>the antenna itself, not its cable</small></span>
+        <input type="number" step="0.5" min="0" name="antenna_long" placeholder="?"></label>
+      <label class="field"><b>N</b><span>Antenna width</span>
+        <input type="number" step="0.5" min="0" name="antenna_wide" placeholder="?"></label>
+      <label class="field"><b>P</b><span>Cable length<small>from the little round connector to the antenna</small></span>
+        <input type="number" step="1" min="0" name="antenna_cable" placeholder="?"></label>
+    </form>
+  </section>
+
+  <!-- 4. latch -->
+  <section class="item">
+    <div>
+      <h2><span class="n" data-step="latch">4</span>Which latch clicked best</h2>
+      <p class="why">The second test strip had three latches at slightly different depths. The back of the strip has
+        one, two or three dimples by each one to tell them apart.</p>
+      <svg id="latchDrawing" viewBox="0 0 700 150" role="img" aria-label="The latch strip, with one, two and three dimples"></svg>
+    </div>
+    <form class="form" data-group="latch">
+      <label class="choice"><span>The one that clicked in best had…</span>
+        <select name="latch"><option value="">?</option><option>1 dimple (shallowest)</option><option>2 dimples (middle)</option><option>3 dimples (deepest)</option><option>don't remember: use the middle</option></select>
+        <small>Best = snaps in with a click, holds when you tug, and still comes out without breaking.</small></label>
+    </form>
+  </section>
+
+  <!-- 5. finish -->
+  <section class="item">
+    <div>
+      <h2><span class="n" data-step="finish">5</span>Material, colour and the inscription</h2>
+      <p class="why">The latches and press-tabs bend every time they're used; both strips you liked were PETG. Wood PLA tends to
+        snap in thin bending parts. The inscription is optional: it goes in the middle of the back.</p>
+    </div>
+    <form class="form" data-group="finish">
+      <label class="choice"><span>Filament</span>
+        <select name="material"><option value="">?</option><option>black PETG (recommended)</option><option>another PETG colour</option><option>wood PLA anyway</option></select></label>
+      <label class="choice"><span>Inscription <small>leave empty for none</small></span>
+        <textarea class="text" name="inscription" rows="2" placeholder="e.g. For the birds — with love, 2026"></textarea></label>
+    </form>
+  </section>
+
+  <!-- optional -->
+  <section class="item">
+    <div>
+      <h2><span class="n ok">?</span>Optional: the battery</h2>
+      <p class="why">Sized from its model number (7565121). Only worth checking with a ruler if it looks bigger than this.</p>
+    </div>
+    <form class="form" data-group="battery">
+      <label class="field"><b>Q</b><span>Length</span><input type="number" step="0.5" min="0" name="batt_long" value="123" class="guess"></label>
+      <label class="field"><b>R</b><span>Width</span><input type="number" step="0.5" min="0" name="batt_wide" value="65" class="guess"></label>
+      <label class="field"><b>S</b><span>Thickness</span><input type="number" step="0.1" min="0" name="batt_thick" value="7.5" class="guess"></label>
+    </form>
+  </section>
+
+  <section class="item">
+    <div>
+      <h2>Send these back</h2>
+      <textarea id="out" readonly></textarea>
+      <button id="copy" type="button">Copy</button> <span id="copied" class="ok" hidden>Copied</span>
+      <p class="key"><i style="background:#fff;border-color:var(--line)"></i>answered
+        <i style="background:#fff7e0;border-color:#d9b860"></i>a guess; correct it if yours differs
+        <i style="background:#fdeceb;border-color:#d9a09c"></i>still needed</p>
+    </div>
+    <div></div>
+  </section>
 </main>
 
 <script>
-// letter, key, label, hint, value ('' = not measured yet), from the listing?
-const FIELDS = {
-  plate: [
-    ['A', 'plate_long', 'Plate, long way', 'end to end; listing says 25', 25, true],
-    ['B', 'plate_short', 'Plate, short way', 'listing says 8', 8, true],
-    ['C', 'plate_thickness', 'Plate thickness', 'front face to back face; I estimated 6', ''],
-  ],
-  holes: [
-    ['D', 'hole_spacing', 'Screw spacing', 'centre to centre (or left edge to left edge); I estimated 16.5', ''],
-  ],
-  body: [
-    ['F', 'body_long', 'Body width', 'the moulded block behind the plate, same way as A; I estimated 12.5', ''],
-    ['G', 'body_short', 'Body height', 'same way as B; should be 8 or a little less', ''],
-    ['H', 'overall_depth', 'Overall depth', 'plate face to the end of the ribbed sleeve; listing says 34.5', 34.5, true],
-  ],
-};
-// What the cover model currently assumes, and how much each cut can absorb.
-const MODEL = { edge: 10, plate_thickness: 6, hole_spacing: 16.5, slot: 0.8, channel: 13.5, plate_pocket: 25.5, height: 8.75, depth: 36.5 };
+"use strict";
+const STORE = "avian-print-checklist";
+const MODEL = { board_t: 1.6, standoff: 5.4, plunger_out: 1.2, plunger_below: 1.75, clearance: 0.5 };
+const forms = [...document.querySelectorAll("form.form")];
+const controls = () => forms.flatMap(f => [...f.elements]).filter(e => e.name);
 
-const form = document.getElementById('form');
-for (const [group, rows] of Object.entries(FIELDS)) {
-  document.getElementById(group).innerHTML = rows.map(([letter, key, label, hint, value, listed]) =>
-    `<label class="field"><b>${letter}</b><span>${label}<small>${hint}</small></span>` +
-    `<input type="number" step="0.05" min="0" name="${key}" value="${value}" placeholder="?" ${listed ? 'class="guess"' : ''}></label>`).join('');
-}
-const num = key => { const v = form.elements[key].value; return v === '' ? null : Number(v); };
-const fmt = v => v === null || Number.isNaN(v) ? '?' : (Math.round(v * 100) / 100) + ' mm';
-const need = letter => `<span class="bad">need ${letter}</span>`;
+// Keep answers across reloads.
+const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
+for (const el of controls()) if (saved[el.name] != null) { el.value = saved[el.name]; if (el.value !== el.defaultValue) el.classList.remove("guess"); }
+
+const val = name => { const el = controls().find(e => e.name === name); return el ? el.value.trim() : ""; };
+const num = name => val(name) === "" ? null : Number(val(name));
+const r2 = v => Math.round(v * 100) / 100;
+
+const STEPS = {
+  board: () => val("button_push") && num("board_thickest") !== null && num("plunger_out") !== null && num("plunger_centre") !== null,
+  plug: () => !!val("plug_bend"),
+  antenna: () => !!val("antenna_kind") && (val("antenna_kind").startsWith("not sure") || (num("antenna_long") !== null && num("antenna_wide") !== null)),
+  latch: () => !!val("latch"),
+  finish: () => !!val("material"),
+};
+const NAMES = { board: "Driver board", plug: "Bent plug", antenna: "Antenna", latch: "Latch", finish: "Material" };
 
 function update() {
-  const v = Object.fromEntries(Object.values(FIELDS).flat().map(([, key]) => [key, num(key)]));
-  const good = text => `<span class="ok">${text}</span>`, change = text => `<span class="bad">${text}</span>`;
-  const off = v.hole_spacing === null ? null : Math.abs(v.hole_spacing - MODEL.hole_spacing);
-  const rows = [
-    ['Plate on the cover\'s 10 mm edge (B)', v.plate_short <= MODEL.edge - 1 ? good('fits flush') : change('too tall for the edge')],
-    ['Plate in its pocket (A)', v.plate_long <= MODEL.plate_pocket - 0.2 ? good('fits') : change('pocket needs widening')],
-    ['Pocket depth (C)', v.plate_thickness === null ? need('C')
-      : Math.abs(v.plate_thickness - MODEL.plate_thickness) < 0.05 ? good('matches the model')
-      : change(`I'll change the pocket from ${fmt(MODEL.plate_thickness)} to ${fmt(v.plate_thickness)}`)],
-    ['Screw slots (D)', off === null ? need('D')
-      : off <= MODEL.slot ? good(`within the slots, ${fmt(off)} off centre`) : change(`${fmt(off)} off: I'll move the slots`)],
-    ['Body in its channel (F)', v.body_long === null ? need('F')
-      : v.body_long <= MODEL.channel - 0.3 ? good(`fits, ${fmt(MODEL.channel - v.body_long)} spare`) : change("I'll widen the channel")],
-    ['Body under the wood (G)', v.body_short === null ? need('G')
-      : v.body_short <= MODEL.height ? good(`fits, ${fmt(MODEL.height - v.body_short)} spare`) : change('too tall: tell me, this one matters')],
-    ['Channel length (H)', v.overall_depth <= MODEL.depth ? good('fits') : change("I'll lengthen the channel")],
-  ];
-  document.getElementById('checks').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
-  const choices = ['bend', 'screws'].map(name => `${name} = ${form.elements[name].value || '?'}`);
-  document.getElementById('out').value =
-    Object.entries(v).map(([k, x]) => `${k} = ${x === null ? '?' : x}`).concat(choices).join('\n');
-  draw(v);
+  const all = {};
+  for (const el of controls()) {
+    all[el.name] = el.value;
+    if (el.tagName === "SELECT") el.classList.toggle("empty", el.value === "");
+  }
+  localStorage.setItem(STORE, JSON.stringify(all));
+
+  // Progress pills and the step badges.
+  const pills = [`<span class="pill done">✓ USB extension</span>`, `<span class="pill done">✓ Screws</span>`];
+  for (const [key, ready] of Object.entries(STEPS)) {
+    const ok = ready();
+    pills.push(`<span class="pill ${ok ? "done" : "todo"}">${ok ? "✓" : "○"} ${NAMES[key]}</span>`);
+    const badge = document.querySelector(`[data-step="${key}"]`);
+    badge.classList.toggle("ok", ok);
+  }
+  document.getElementById("progress").innerHTML = pills.join("");
+
+  // What the board numbers change.
+  const J = num("board_thickest"), K = num("plunger_out"), L = num("plunger_centre");
+  const rows = [];
+  if (J !== null) {
+    const tallest = J - MODEL.board_t, posts = r2(tallest + MODEL.clearance);
+    rows.push(["Tallest part", `${r2(tallest)} mm`]);
+    rows.push(["Posts", Math.abs(posts - MODEL.standoff) < 0.1 ? `<span class="ok">${MODEL.standoff} mm, as modelled</span>` : `<span class="bad">${MODEL.standoff} → ${posts} mm</span>`]);
+  } else rows.push(["Posts", `<span class="bad">need J</span>`]);
+  rows.push(["Press-tab reach", K === null ? `<span class="bad">need K</span>` : Math.abs(K - MODEL.plunger_out) < 0.1 ? `<span class="ok">as modelled</span>` : `<span class="bad">${MODEL.plunger_out} → ${K} mm</span>`]);
+  rows.push(["Press-tab height", L === null ? `<span class="bad">need L</span>` : Math.abs(L - MODEL.plunger_below) < 0.1 ? `<span class="ok">as modelled</span>` : `<span class="bad">${MODEL.plunger_below} → ${L} mm</span>`]);
+  document.getElementById("boardChecks").innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("");
+
+  const lines = ["usb: done (C 6.5, D 15.25, F ~12, G 8, screws included)"];
+  for (const el of controls()) lines.push(`${el.name} = ${el.value.trim() === "" ? "?" : el.value.trim().replace(/\n/g, " / ")}`);
+  document.getElementById("out").value = lines.join("\n");
+  drawBoard(J, K, L);
 }
 
-// Two views to the same scale. Unmeasured sizes are drawn at a guess, dashed.
-function draw(v) {
-  const S = 9;
-  const g = (value, guess) => value === null ? guess : value;
-  const A = g(v.plate_long, 25), B = g(v.plate_short, 8), C = g(v.plate_thickness, MODEL.plate_thickness), D = g(v.hole_spacing, MODEL.hole_spacing);
-  const F = g(v.body_long, 12.5), G = g(v.body_short, 7.5), H = g(v.overall_depth, 34.5);
-  const dash = value => value === null ? 'stroke-dasharray="5 4"' : '';
+function dims(p) {
+  const badge = (X, Y, letter) => p.push(`<circle cx="${X}" cy="${Y}" r="10" fill="#a53c38"/><text x="${X}" y="${Y + 4}" text-anchor="middle" style="fill:#fff;font-weight:700">${letter}</text>`);
+  return {
+    h: (x0, x1, Y, letter) => { p.push(`<path class="dim" d="M${x0},${Y - 5} V${Y + 5} M${x0},${Y} H${x1} M${x1},${Y - 5} V${Y + 5}"/>`); badge((x0 + x1) / 2, Y, letter); },
+    v: (X, y0, y1, letter) => { p.push(`<path class="dim" d="M${X - 5},${y0} H${X + 5} M${X},${y0} V${y1} M${X - 5},${y1} H${X + 5}"/>`); badge(X, (y0 + y1) / 2, letter); },
+  };
+}
+
+// The board lying parts-side down on a table, seen from its end.
+function drawBoard(J, K, L) {
+  const S = 22, p = [], d = dims(p);
+  const tallest = (J ?? MODEL.standoff - MODEL.clearance + MODEL.board_t) - MODEL.board_t;
+  const out = K ?? MODEL.plunger_out, centre = L ?? MODEL.plunger_below;
+  const table = 250, boardBottom = table - tallest * S, boardTop = boardBottom - MODEL.board_t * S;
+  const x0 = 120, x1 = 470;
+  p.push(`<text x="20" y="28" style="font-weight:700">Lay it parts-side down, then look at it from the button edge</text>`);
+  p.push(`<line x1="20" x2="680" y1="${table}" y2="${table}" stroke="#1a1a1c" stroke-width="2"/><text x="24" y="${table + 18}" class="note">table</text>`);
+  // parts underneath
+  p.push(`<rect x="${x0 + 40}" y="${boardBottom}" width="150" height="${tallest * S}" fill="#8a8a88" stroke="#1a1a1c"/><text x="${x0 + 115}" y="${boardBottom + tallest * S / 2 + 4}" text-anchor="middle" style="fill:#fff">tallest part</text>`);
+  p.push(`<rect x="${x0 + 220}" y="${boardBottom}" width="60" height="${Math.min(tallest, 2) * S}" fill="#bdb9aa" stroke="#1a1a1c"/>`);
+  // board
+  p.push(`<rect x="${x0}" y="${boardTop}" width="${x1 - x0}" height="${MODEL.board_t * S}" fill="#3a6e48" stroke="#1a1a1c"/><text x="${(x0 + x1) / 2}" y="${boardTop - 8}" text-anchor="middle" class="note">board (back of it facing up)</text>`);
+  // button at the right edge, under the board
+  const bh = Math.max(centre * 2, 2.2) * S, bw = 3 * S, plungerY = boardBottom + centre * S;
+  p.push(`<rect x="${x1 - bw}" y="${boardBottom}" width="${bw}" height="${bh}" fill="#c9c6ba" stroke="#1a1a1c"/>`);
+  p.push(`<rect x="${x1}" y="${plungerY - 0.6 * S}" width="${out * S}" height="${1.2 * S}" rx="3" fill="#1a1a1c"/>`);
+  p.push(`<text x="${x1 + out * S + 10}" y="${plungerY + 20}" class="note">button plunger</text>`);
+  d.v(x0 - 30, boardTop, table, "J");
+  d.h(x1, x1 + out * S, boardTop - 34, "K");
+  p.push(`<line x1="${x1}" x2="${x1}" y1="${boardTop - 40}" y2="${boardTop}" stroke="#a53c38" stroke-dasharray="3 3"/>`);
+  p.push(`<line x1="${x1 + out * S}" x2="${x1 + out * S}" y1="${boardTop - 40}" y2="${plungerY}" stroke="#a53c38" stroke-dasharray="3 3"/>`);
+  d.v(x1 + out * S + 140, boardBottom, plungerY, "L");
+  p.push(`<line x1="${x1 + out * S}" x2="${x1 + out * S + 145}" y1="${plungerY}" y2="${plungerY}" stroke="#a53c38" stroke-dasharray="3 3"/>`);
+  p.push(`<line x1="${x1}" x2="${x1 + out * S + 145}" y1="${boardBottom}" y2="${boardBottom}" stroke="#a53c38" stroke-dasharray="3 3"/>`);
+  p.push(`<text x="20" y="290" class="note">Drawn to your numbers once you type them; until then, to my guesses.</text>`);
+  document.getElementById("boardDrawing").innerHTML = p.join("");
+}
+
+// The bent plug, tip away from you, wide side up: the two ways it can go.
+function drawPlug() {
   const p = [];
-  const badge = (X, Y, letter) => p.push(`<circle cx="${X}" cy="${Y}" r="9" fill="#a53c38"/><text x="${X}" y="${Y + 4}" text-anchor="middle" style="fill:#fff;font-weight:700">${letter}</text>`);
-  const hdim = (x0, x1, Y, letter) => { p.push(`<path class="dim" d="M${x0},${Y - 4} V${Y + 4} M${x0},${Y} H${x1} M${x1},${Y - 4} V${Y + 4}"/>`); badge((x0 + x1) / 2, Y, letter); };
-  const vdim = (X, y0, y1, letter) => { p.push(`<path class="dim" d="M${X - 4},${y0} H${X + 4} M${X},${y0} V${y1} M${X - 4},${y1} H${X + 4}"/>`); badge(X, (y0 + y1) / 2, letter); };
-
-  // Face-on: the plate as you see it looking into the socket.
-  const cx = 200, cy = 125;
-  p.push(`<text x="40" y="34" style="font-weight:700">Face-on</text><text x="40" y="50" class="note">looking into the USB-C socket</text>`);
-  p.push(`<rect x="${cx - A * S / 2}" y="${cy - B * S / 2}" width="${A * S}" height="${B * S}" rx="10" fill="#dcd8ca" stroke="#1a1a1c"/>`);
-  for (const side of [-1, 1]) p.push(`<circle cx="${cx + side * D * S / 2}" cy="${cy}" r="${1.5 * S}" fill="#c9a24a" stroke="#1a1a1c" ${dash(v.hole_spacing)}/>`);
-  p.push(`<rect x="${cx - 4.5 * S}" y="${cy - 1.6 * S}" width="${9 * S}" height="${3.2 * S}" rx="${1.6 * S}" fill="#1a1a1c"/>`);
-  hdim(cx - A * S / 2, cx + A * S / 2, cy + B * S / 2 + 28, 'A');
-  vdim(cx - A * S / 2 - 26, cy - B * S / 2, cy + B * S / 2, 'B');
-  hdim(cx - D * S / 2, cx + D * S / 2, cy - B * S / 2 - 22, 'D');
-
-  // From above: plate at the left, body and ribbed sleeve going right.
-  const x0 = 150, ty = 430;
-  p.push(`<text x="40" y="240" style="font-weight:700">From above</text><text x="40" y="256" class="note">socket facing left; the cable leaves to the right</text>`);
-  const bodyX = x0 + C * S, endX = x0 + H * S, sleeve = Math.min(8, H - C - 6) * S;
-  p.push(`<rect x="${endX}" y="${ty - 2.3 * S}" width="${9 * S}" height="${4.6 * S}" fill="#c9c6ba" stroke="#1a1a1c"/>`);
-  p.push(`<rect x="${endX - sleeve}" y="${ty - 3.4 * S}" width="${sleeve}" height="${6.8 * S}" rx="5" fill="#bdb9aa" stroke="#1a1a1c"/>`);
-  p.push(`<rect x="${bodyX}" y="${ty - F * S / 2}" width="${endX - sleeve - bodyX}" height="${F * S}" rx="6" fill="#dcd8ca" stroke="#1a1a1c" ${dash(v.body_long)}/>`);
-  p.push(`<rect x="${x0}" y="${ty - A * S / 2}" width="${C * S}" height="${A * S}" rx="5" fill="#8a8a88" stroke="#1a1a1c" ${dash(v.plate_thickness)}/>`);
-  hdim(x0, bodyX, ty - A * S / 2 - 22, 'C');
-  vdim(bodyX + (endX - sleeve - bodyX) / 2, ty - F * S / 2, ty + F * S / 2, 'F');
-  hdim(x0, endX, ty + A * S / 2 + 26, 'H');
-
-  // From the side: how tall the body is, against the room under the wood.
-  const sx = 520, sy = 125;
-  p.push(`<text x="480" y="34" style="font-weight:700">From the side</text><text x="480" y="50" class="note">plate edge-on; this is the height that has to fit</text>`);
-  p.push(`<rect x="${sx + C * S}" y="${sy - G * S / 2}" width="${7 * S}" height="${G * S}" fill="#dcd8ca" stroke="#1a1a1c" ${dash(v.body_short)}/>`);
-  p.push(`<rect x="${sx}" y="${sy - B * S / 2}" width="${C * S}" height="${B * S}" fill="#8a8a88" stroke="#1a1a1c" ${dash(v.plate_thickness)}/>`);
-  vdim(sx + C * S + 4.5 * S, sy - G * S / 2, sy + G * S / 2, 'G');
-  document.getElementById('drawing').innerHTML = p.join('');
+  const plug = (cx, dir, label) => {
+    p.push(`<text x="${cx}" y="26" text-anchor="middle" style="font-weight:700">${label}</text>`);
+    p.push(`<rect x="${cx - 9}" y="40" width="18" height="34" rx="3" fill="#c9a24a" stroke="#1a1a1c"/>`);   // metal tip
+    p.push(`<rect x="${cx - 22}" y="72" width="44" height="64" rx="5" fill="#2b2b2d" stroke="#1a1a1c"/>`);   // body
+    p.push(`<text x="${cx}" y="108" text-anchor="middle" style="fill:#ddd;font-size:9px">TYPE-C</text>`);
+    const x0 = dir < 0 ? cx - 22 : cx + 22;
+    p.push(`<path d="M${x0},112 H${x0 + dir * 70} q${dir * 30},0 ${dir * 30},30 V200" fill="none" stroke="#2b2b2d" stroke-width="9" stroke-linecap="round"/>`);
+  };
+  plug(200, -1, "Cable leaves to the left");
+  plug(500, 1, "Cable leaves to the right");
+  p.push(`<text x="350" y="214" text-anchor="middle" class="note">metal tip pointing away from you, the side with TYPE-C on it facing up</text>`);
+  document.getElementById("plugDrawing").innerHTML = p.join("");
 }
 
-form.addEventListener('input', update);
-document.getElementById('copy').addEventListener('click', async () => {
-  await navigator.clipboard.writeText(document.getElementById('out').value);
-  document.getElementById('copied').hidden = false;
-  setTimeout(() => document.getElementById('copied').hidden = true, 1500);
+function drawLatch() {
+  const p = [];
+  p.push(`<rect x="40" y="30" width="620" height="70" rx="8" fill="#3b3f46" stroke="#1a1a1c"/>`);
+  [170, 350, 530].forEach((x, i) => {
+    for (let k = 0; k <= i; k++) p.push(`<circle cx="${x - i * 9 + k * 18}" cy="65" r="6" fill="#1e2024" stroke="#666"/>`);
+    p.push(`<text x="${x}" y="122" text-anchor="middle">${["1 dimple: shallowest", "2 dimples: middle", "3 dimples: deepest"][i]}</text>`);
+  });
+  p.push(`<text x="350" y="20" text-anchor="middle" class="note">the flat back of the strip (look for the small round dimples)</text>`);
+  document.getElementById("latchDrawing").innerHTML = p.join("");
+}
+
+for (const f of forms) f.addEventListener("input", e => { e.target.classList.remove("guess"); update(); });
+document.getElementById("copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(document.getElementById("out").value);
+  document.getElementById("copied").hidden = false;
+  setTimeout(() => document.getElementById("copied").hidden = true, 1500);
 });
+drawPlug();
+drawLatch();
 update();
 </script>
 </html>

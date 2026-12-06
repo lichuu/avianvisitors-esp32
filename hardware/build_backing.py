@@ -74,10 +74,10 @@ BATT_L, BATT_W, BATT_T = 123.0, 65.0, 7.5
 # all). Its other end is a side-bend plug for the board. From the listing's drawing.
 USB_FLANGE_W, USB_FLANGE_H = 25.0, 8.0
 USB_LEN = 34.5                       # flange face to the end of the strain relief
-# PROVISIONAL, scaled off the listing's pictures; measure when the cable arrives:
-USB_FLANGE_T = 6.0                   # flange thickness
-USB_BODY_W = 12.5                    # the body behind the flange
-USB_HOLES = 16.5                     # screw spacing (the holes are slots, +/- 0.8)
+# Measured on the cable (calipers), except the body's width, scaled off a photo (~12):
+USB_FLANGE_T = 6.5                   # flange thickness
+USB_BODY_W = 12.5                    # the body behind the flange; 8 tall, flush with the flange
+USB_HOLES = 15.25                    # screw spacing (the holes are slots, +/- 0.8)
 USB_PANEL = 1.6                      # wall left in front of the flange; the screws clamp through it
 USB_X = 85.0                         # along the bottom edge, clear of the panel's ribbon
 
