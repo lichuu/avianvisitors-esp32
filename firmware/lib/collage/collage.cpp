@@ -516,7 +516,8 @@ bool drawImage(Canvas &canvas, const ImageRecord &image, float dx, float dy, flo
 
 // A small label comes out of the shrink one pixel wide, broken wherever a
 // stroke runs between two pixels. One whose pen line would be thinner than
-// this (panel pixels) is traced at a lower cover, and thickened if need be.
+// this (panel pixels) is traced at a lower cover instead, which keeps the line
+// whole. (Widening it as well, even by a pixel, fills the letters in.)
 constexpr float MIN_STROKE = 2.6f;
 constexpr uint32_t THIN_COVER = 40;   // out of 256, like SOLID_COVER
 
@@ -551,10 +552,7 @@ bool drawLabel(Canvas &canvas, const LabelRecord &label, float dx, float dy, flo
     free(alpha);
     return true;
   }
-  // Trace the line where it covers even a little of a pixel. That alone gives
-  // a continuous line about as heavy as a large label's; a line thinner still
-  // is widened by a pixel as well (a 2x2 stamp).
-  int grow = stroke >= MIN_STROKE - 1 ? 0 : 1;
+  // Trace the line wherever it covers even a little of a pixel.
   float stepX = sw / dw, stepY = sh / dh;
   int x0 = std::max(0, int(floorf(dx))), x1 = std::min(WIDTH, int(ceilf(dx + dw)));
   int y0 = std::max(0, int(floorf(dy))), y1 = std::min(HEIGHT, int(ceilf(dy + dh)));
@@ -568,13 +566,7 @@ bool drawLabel(Canvas &canvas, const LabelRecord &label, float dx, float dy, flo
       for (int sy = sy0; sy < sy1; sy++) {
         for (int sx = sx0; sx < sx1; sx++) weight += alpha[sy * sw + sx];
       }
-      if (weight * 256 / (15 * (sy1 - sy0) * (sx1 - sx0)) < THIN_COVER) continue;
-      for (int oy = 0; oy <= grow; oy++) {
-        for (int ox = 0; ox <= grow; ox++) {
-          int px = x + ox, py = y + oy;
-          if (px >= 0 && py >= 0 && px < WIDTH && py < HEIGHT) canvas.px[py * WIDTH + px] = SOLID_INK;
-        }
-      }
+      if (weight * 256 / (15 * (sy1 - sy0) * (sx1 - sx0)) >= THIN_COVER) canvas.px[y * WIDTH + x] = SOLID_INK;
     }
   }
   free(alpha);
