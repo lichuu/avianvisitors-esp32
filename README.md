@@ -109,6 +109,18 @@ uv run --with pyserial --with pillow tools/bench.py "panel on" probe        # wi
 probe, setting the clock to try the redraw schedule, and a real deep sleep.
 Never put the bench build on a frame that is going on a wall.
 
+To follow a frame without a cable, build it with a report address. After each
+wake (and after an update) it posts what it did, its battery, signal and
+firmware to the render host, which lists the reports on its settings port at
+`/debug`:
+
+```bash
+AVIAN_BENCH_FLAGS='-D REPORT_URL=\"https://your-host/report\"' uvx platformio run -e bench -t upload
+```
+
+Reports carry no network name, password, station or location, and the server
+keeps only the fields it knows. Without `REPORT_URL` a frame never sends one.
+
 ### How often it redraws
 
 A redraw flickers for about half a minute, so the setup page lets the owner

@@ -9,7 +9,7 @@ pixels, and serves them over HTTP. The frame keeps upstream's refresh rules:
 it redraws only when the signature changes or a heal is due.
 
 It listens on two ports. PORT is safe to publish: it is what the frame and
-visitors reach, and nothing on it changes anything.
+visitors reach, and nothing on it changes the frame or its settings.
 
   GET /            upstream's website, its API answered by website.py
   GET /meta        key=value lines the frame polls: signature, checksum, cadence
@@ -17,12 +17,14 @@ visitors reach, and nothing on it changes anything.
   GET /frame.png   what the panel will show
   GET /firmware.bin   the build the frame should run, if one was uploaded
   GET /ota/...     the standalone frame's signed update feed, if DATA/ota has one
+  POST /report     a health report from a frame built with -D REPORT_URL (reports.py)
 
 ADMIN_PORT is for the owner and should stay on the home network:
 
   GET /            settings page
   GET /status      JSON: current frame, last check, last error
   GET/POST /api/config, POST /api/check, POST /api/firmware   the settings page
+  GET /debug       the frames' health reports; /api/debug has them as JSON
   ...and the frame's endpoints above, so the settings page can show the frame
 """
 from __future__ import annotations
@@ -42,6 +44,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import panel
+import reports
 import settings
 
 sys.path.insert(0, os.environ.get("AVIAN_FRAME_DIR", "/opt/AvianVisitors/frame"))
@@ -67,6 +70,7 @@ POLL_SECONDS = 900
 # An OTA app slot in the XIAO's default 8MB partition table.
 MAX_FIRMWARE = 0x330000
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html")
+DEBUG_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "debug.html")
 
 # Config that changes the rendered pixels. A change here must redraw the panel
 # even when the birds have not changed, as `birdframe-names on` does upstream.
@@ -268,6 +272,7 @@ class Frame:
 
 class Handler(BaseHTTPRequestHandler):
     frame: Frame
+    reports: reports.Reports
     admin = False
     protocol_version = "HTTP/1.1"
 
@@ -302,6 +307,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.admin and url.path == "/":
             with open(UI, "rb") as f:
                 return self._send(200, "text/html; charset=utf-8", f.read())
+        if self.admin and url.path == "/debug":
+            with open(DEBUG_PAGE, "rb") as f:
+                return self._send(200, "text/html; charset=utf-8", f.read())
+        if self.admin and url.path == "/api/debug":
+            try:
+                limit = int(urllib.parse.parse_qs(url.query).get("limit", ["100"])[0])
+            except ValueError:
+                limit = 100
+            return self._json(200, self.reports.listing(limit))
         if self.admin and url.path == "/status":
             return self._json(200, {
                 "frame": meta, "checked_at": frame.checked_at, "checking": frame.checking,
@@ -401,6 +415,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         frame = self.frame
+        if self.path == "/report":
+            return self._report()
         if not self.admin:
             self.close_connection = True
             return self._json(405, {"error": "read-only"})
@@ -436,9 +452,23 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, settings.form(frame.cfg))
 
 
+    def _report(self):
+        self.close_connection = True  # an early error leaves the body unread
+        if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+            return self._json(415, {"error": "unsupported content type"})
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= reports.MAX_BODY:
+            return self._json(400, {"error": "bad request body"})
+        try:
+            return self._json(200, self.reports.add(self.rfile.read(length)))
+        except ValueError as e:
+            return self._json(400, {"error": str(e)})
+
+
 def main():
     frame = Frame()
     Handler.frame = frame
+    Handler.reports = reports.Reports(os.path.join(DATA, "reports.db"))
     threading.Thread(target=frame.loop, daemon=True).start()
     threading.Thread(target=frame.site.loop, args=(load_config, CHECK_SECONDS), daemon=True).start()
     admin = type("AdminHandler", (Handler,), {"admin": True})

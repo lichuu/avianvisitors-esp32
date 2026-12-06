@@ -4,6 +4,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#ifdef COLLAGE_DEBUG
+#include <cstdio>
+#endif
 #include <vector>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -511,11 +514,69 @@ bool drawImage(Canvas &canvas, const ImageRecord &image, float dx, float dy, flo
   return ok;
 }
 
+// A small label comes out of the shrink one pixel wide, broken wherever a
+// stroke runs between two pixels. One whose pen line would be thinner than
+// this (panel pixels) is traced at a lower cover, and thickened if need be.
+constexpr float MIN_STROKE = 2.6f;
+constexpr uint32_t THIN_COVER = 40;   // out of 256, like SOLID_COVER
+
+// The width of the pen line in a label's own pixels: inked area over half its
+// outline, which for a line of width w and length L is wL / L. The area counts
+// partial cover; the outline counts the sides where ink meets blank.
+float strokeWidth(const uint8_t *alpha, int w, int h) {
+  uint32_t cover = 0, sides = 0;
+  auto inked = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && alpha[y * w + x] >= 8; };
+  for (int y = 0; y < h; y++) {
+    for (int x = 0; x < w; x++) {
+      cover += alpha[y * w + x];
+      if (!inked(x, y)) continue;
+      sides += !inked(x - 1, y) + !inked(x + 1, y) + !inked(x, y - 1) + !inked(x, y + 1);
+    }
+  }
+  return sides ? 2.0f * cover / 15 / sides : 1;
+}
+
 bool drawLabel(Canvas &canvas, const LabelRecord &label, float dx, float dy, float dw, float dh,
                const uint8_t ink[3]) {
-  uint8_t *alpha = unpackAlpha(label.alpha, label.alphaBytes, label.inkW, label.inkH);
+  int sw = label.inkW, sh = label.inkH;
+  if (dw < 1 || dh < 1) return true;
+  uint8_t *alpha = unpackAlpha(label.alpha, label.alphaBytes, sw, sh);
   if (!alpha) return false;
-  draw(canvas, nullptr, alpha, label.inkW, label.inkH, dx, dy, dw, dh, ink);
+  float stroke = strokeWidth(alpha, sw, sh) * dw / sw;
+#ifdef COLLAGE_DEBUG
+  fprintf(stderr, "label at %.0f,%.0f %.0fx%.0f: stroke %.2f panel px\n", dx, dy, dw, dh, stroke);
+#endif
+  if (stroke >= MIN_STROKE) {
+    draw(canvas, nullptr, alpha, sw, sh, dx, dy, dw, dh, ink);
+    free(alpha);
+    return true;
+  }
+  // Trace the line where it covers even a little of a pixel. That alone gives
+  // a continuous line about as heavy as a large label's; a line thinner still
+  // is widened by a pixel as well (a 2x2 stamp).
+  int grow = stroke >= MIN_STROKE - 1 ? 0 : 1;
+  float stepX = sw / dw, stepY = sh / dh;
+  int x0 = std::max(0, int(floorf(dx))), x1 = std::min(WIDTH, int(ceilf(dx + dw)));
+  int y0 = std::max(0, int(floorf(dy))), y1 = std::min(HEIGHT, int(ceilf(dy + dh)));
+  for (int y = y0; y < y1; y++) {
+    int sy0 = std::clamp(int((y - dy) * stepY), 0, sh - 1);
+    int sy1 = std::clamp(int(ceilf((y + 1 - dy) * stepY)), sy0 + 1, sh);
+    for (int x = x0; x < x1; x++) {
+      int sx0 = std::clamp(int((x - dx) * stepX), 0, sw - 1);
+      int sx1 = std::clamp(int(ceilf((x + 1 - dx) * stepX)), sx0 + 1, sw);
+      uint32_t weight = 0;
+      for (int sy = sy0; sy < sy1; sy++) {
+        for (int sx = sx0; sx < sx1; sx++) weight += alpha[sy * sw + sx];
+      }
+      if (weight * 256 / (15 * (sy1 - sy0) * (sx1 - sx0)) < THIN_COVER) continue;
+      for (int oy = 0; oy <= grow; oy++) {
+        for (int ox = 0; ox <= grow; ox++) {
+          int px = x + ox, py = y + oy;
+          if (px >= 0 && py >= 0 && px < WIDTH && py < HEIGHT) canvas.px[py * WIDTH + px] = SOLID_INK;
+        }
+      }
+    }
+  }
   free(alpha);
   return true;
 }

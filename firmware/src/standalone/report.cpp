@@ -1,0 +1,141 @@
+#include "report.h"
+
+#include <ArduinoJson.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <esp_sleep.h>
+#include <esp_system.h>
+#include <time.h>
+
+#include "../el133uf1.h"
+#include "battery.h"
+
+namespace report {
+namespace {
+
+String lastOutcome;
+String previousFirmware;
+bool changed = false;
+
+const char *wakeName() {
+  switch (esp_sleep_get_wakeup_cause()) {
+    case ESP_SLEEP_WAKEUP_TIMER: return "timer";
+    case ESP_SLEEP_WAKEUP_EXT0: return "button";
+    case ESP_SLEEP_WAKEUP_UNDEFINED: return "power-up";
+    default: return "other";
+  }
+}
+
+const char *resetName() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power-on";
+    case ESP_RST_SW: return "restart";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout";
+    default: return "other";
+  }
+}
+
+String deviceId() {
+  String mac = WiFi.macAddress();
+  mac.replace(":", "");
+  mac.toLowerCase();
+  return mac;
+}
+
+}  // namespace
+
+#ifdef REPORT_URL
+bool enabled() { return true; }
+#else
+bool enabled() { return false; }
+#endif
+
+void outcome(const String &what) { lastOutcome = what; }
+
+bool firmwareChanged() {
+  Preferences note;
+  note.begin("report");
+  String now = ESP.getSketchMD5();
+  previousFirmware = note.getString("md5", "");
+  changed = previousFirmware != now;
+  if (changed) note.putString("md5", now);
+  note.end();
+  return changed;
+}
+
+bool send(const char *event) {
+#ifndef REPORT_URL
+  (void)event;
+  return false;
+#else
+  if (WiFi.status() != WL_CONNECTED) return false;
+  JsonDocument doc;
+  doc["device"] = deviceId();
+  doc["event"] = event;
+#ifdef BENCH
+#ifdef BUILD_TAG
+  doc["build"] = String("bench '") + BUILD_TAG + "'";
+#else
+  doc["build"] = "bench";
+#endif
+#else
+  doc["build"] = "standalone";
+#endif
+  doc["firmware"] = ESP.getSketchMD5();
+  if (changed && previousFirmware.length()) doc["previous"] = previousFirmware;
+  int mv = battery::millivolts();
+  if (mv) {
+    doc["battery_mv"] = mv;
+    doc["battery_pct"] = battery::percent(mv);
+  }
+  doc["usb"] = bool(Serial);
+  doc["rssi"] = WiFi.RSSI();
+  doc["channel"] = WiFi.channel();
+  doc["wake"] = wakeName();
+  doc["reset"] = resetName();
+  doc["awake_ms"] = millis();
+  doc["heap"] = ESP.getFreeHeap();
+  doc["psram"] = ESP.getFreePsram();
+  if (lastOutcome.length()) doc["outcome"] = lastOutcome;
+  const char *panel = el133uf1::lastReport();
+  if (panel && *panel) doc["panel"] = panel;
+  {
+    Preferences state;
+    state.begin("state", true);
+    doc["failures"] = state.getInt("failures", 0);
+    state.end();
+    state.begin("update", true);
+    if (state.isKey("tries")) doc["update_tries"] = state.getInt("tries", 0);
+    state.end();
+  }
+  time_t now = time(nullptr);
+  if (now > 1700000000) doc["clock"] = int64_t(now);
+  String body;
+  serializeJson(doc, body);
+
+  String url = REPORT_URL;
+  WiFiClientSecure tls;  // nothing in a report is secret, so the certificate is not checked
+  WiFiClient plain;
+  tls.setInsecure();
+  HTTPClient http;
+  http.setTimeout(8000);
+  bool begun = url.startsWith("https:") ? http.begin(tls, url) : http.begin(plain, url);
+  int code = -1;
+  if (begun) {
+    http.addHeader("Content-Type", "application/json");
+    code = http.POST(body);
+    http.end();
+  }
+  Serial.printf("report: %s sent, server said %d\n", event, code);
+  return code == 200;
+#endif
+}
+
+}  // namespace report

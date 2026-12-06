@@ -26,7 +26,7 @@ USER birdframe
 # Upstream keeps its cache and bundles under ~/.birdframe.
 ENV HOME=/data PYTHONUNBUFFERED=1
 WORKDIR /app
-COPY panel.py settings.py website.py clean.py app.py ui.html overlay.html ./
+COPY panel.py settings.py website.py clean.py reports.py app.py ui.html overlay.html debug.html ./
 
 EXPOSE 8099 8098
 CMD ["python", "app.py"]

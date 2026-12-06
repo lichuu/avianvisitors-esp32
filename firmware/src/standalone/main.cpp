@@ -20,6 +20,7 @@
 #include "battery.h"
 #include "birds.h"
 #include "portal.h"
+#include "report.h"
 #include "settings.h"
 #include "setup_page.h"
 #include "timezone.h"
@@ -386,6 +387,12 @@ bool connect(bool &networkTime) {
   return true;
 }
 
+// Says what this wake came to, on the console and in the next report.
+void finish(const String &what) {
+  Serial.println(what);
+  report::outcome(what);
+}
+
 // `redraw` draws the picture even if the birds have not changed, so a press
 // of the button always shows that something happened.
 void run(bool redraw) {
@@ -397,12 +404,12 @@ void run(bool redraw) {
     if (lowBattery() != state.getBool("lowShown", false)) redraw = true;
   }
   if (!redraw && !redrawAllowed()) {
-    Serial.println("not time to redraw yet; skip");
+    finish("not time to redraw yet; skip");
     return;
   }
   bool networkTime = false;
   if (!connect(networkTime)) {
-    Serial.println("wifi: could not connect");
+    finish("wifi: could not connect");
     // Details that have never worked are most likely a mistyped password.
     if (!settings.verified && !BENCH_BUILD) setupMode();
     else noteFailure(true);
@@ -416,7 +423,7 @@ void run(bool redraw) {
 
   std::vector<Sighting> birds;
   if (!fetchBirds(settings, pack, birds)) {
-    Serial.println("bird lookup failed");
+    finish("bird lookup failed");
     noteFailure(false);
     return;
   }
@@ -431,11 +438,11 @@ void run(bool redraw) {
   bool changed = redraw || signature != state.getString("sig", "") || state.getBool("noted", false);
   bool healDue = clockSet() && time(nullptr) - state.getLong64("refreshed", 0) >= HEAL_HOURS * 3600;
   if (quietNow() && !redraw) {
-    Serial.println("quiet hours; skip");
+    finish("quiet hours; skip");
     return;
   }
   if (!changed && !healDue) {
-    Serial.println("no change; skip");
+    finish("no change; skip");
     return;
   }
   Serial.printf("refresh: %s, %u birds\n", changed ? "changed" : "heal", unsigned(birds.size()));
@@ -455,10 +462,23 @@ void run(bool redraw) {
   state.putBool("noted", false);
   state.end();
   if (draw(birds, seed, footer, signature)) {
-    Serial.println("panel updated");
+    finish("panel updated");
     state.begin("state");
     state.putBool("lowShown", low);
+  } else {
+    finish(String("drawing failed; panel: ") + el133uf1::lastReport());
   }
+}
+
+// Tell the report server, if this build has one, how the wake went. A wake
+// that stayed offline goes online for it only on the bench or after an update.
+void sendReport(const char *event, bool goOnline) {
+  if (!report::enabled() || !settings.complete()) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    bool networkTime;
+    if (!goOnline || !connect(networkTime)) return;
+  }
+  report::send(event);
 }
 
 #ifdef BENCH
@@ -476,11 +496,16 @@ void setup() {
     tzset();
   }
   pack = mapPack();
+  bool newFirmware = report::firmwareChanged();
 #ifdef BENCH
   benchNoteFirmware();
   // On the bench nothing happens until it is asked for, except after the
   // console's `sleep`: that wake runs as a real one would, then comes back here.
-  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED) benchConsole();
+  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED) {
+    // A board that has just updated itself says so, even with no cable to ask it.
+    if (newFirmware) sendReport("new firmware", true);
+    benchConsole();
+  }
   benchWakes++;
   benchWakeCause = esp_sleep_get_wakeup_cause();
   benchWokeAt = time(nullptr);
@@ -501,6 +526,7 @@ void setup() {
   bool held = buttonHeld();
   if (held || (powerUp && doubleReset()) || !settings.complete()) setupMode();
   if (settings.complete()) run(pressed);
+  sendReport(newFirmware ? "new firmware" : "wake", BENCH_BUILD || newFirmware);
   deepSleep();
 }
 

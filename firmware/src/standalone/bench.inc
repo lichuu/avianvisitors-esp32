@@ -146,7 +146,7 @@ void benchNoteFirmware() {
         error = "no asset pack in flash";
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
-        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | update | page | portal | clear | erase | sleep | reboot");
+        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | update [forget] | report | page | portal | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
         Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
@@ -215,17 +215,25 @@ void benchNoteFirmware() {
         if (mv) Serial.printf("  battery: %d mV, about %d%%%s\n", mv, battery::percent(mv), battery::pretend() >= 0 ? " (pretend)" : "");
         else Serial.println("  battery: none connected");
       } else if (command == "update") {
-        // Look for an update now, whatever the once-a-day limit says.
+        // update          look for an update now, whatever the once-a-day limit says
+        // update forget   only forget the last look, so the next real wake looks
         Preferences p;
         p.begin("update");
         p.clear();
         p.end();
         bool networkTime = false;
-        if (!connect(networkTime)) error = "could not join Wi-Fi";
+        if (rest == "forget") Serial.println("update: the next wake will look for one");
+        else if (!connect(networkTime)) error = "could not join Wi-Fi";
         else {
           checkForUpdate(pack);   // restarts if it installs anything
           Serial.println("update: nothing newer than what is running");
         }
+      } else if (command == "report") {
+        // Send a health report now (bench builds with -D REPORT_URL).
+        bool networkTime = false;
+        if (!report::enabled()) error = "this build has no REPORT_URL";
+        else if (WiFi.status() != WL_CONNECTED && !connect(networkTime)) error = "could not join Wi-Fi";
+        else if (!report::send("asked")) error = "the server did not take it";
       } else if (command == "clock") {
         timeval at = {time_t(rest.toInt()), 0};
         if (at.tv_sec < CLOCK_IS_SET) error = "give the time as unix seconds";
