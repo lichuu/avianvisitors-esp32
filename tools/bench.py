@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import termios
 import time
 import zlib
 
@@ -28,12 +29,17 @@ import panel  # noqa: E402  (the same unpacking the render host's preview uses)
 
 
 def connect(port):
-    link = serial.Serial()
-    link.port, link.baudrate, link.timeout = port, 115200, 0.2
-    # Opening the port must not reset the board: on the ESP32-S3's USB port
-    # the modem lines drive its reset logic.
-    link.dtr = link.rts = False
-    link.open()
+    """Open the port without resetting the board.
+
+    The ESP32-S3's USB port resets the chip when the two modem lines pass
+    through one particular combination, and dropping them one after the other
+    does exactly that. So they are left as the kernel sets them on open (both
+    raised), and the port is told not to drop them when it closes.
+    """
+    link = serial.Serial(port, 115200, timeout=0.2)
+    attributes = termios.tcgetattr(link.fd)
+    attributes[2] &= ~termios.HUPCL
+    termios.tcsetattr(link.fd, termios.TCSANOW, attributes)
     return link
 
 
