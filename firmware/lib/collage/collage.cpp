@@ -443,6 +443,13 @@ Box layout(const Header &head, std::vector<Tile> &tiles, std::vector<uint32_t> c
 
 // ---- drawing ---------------------------------------------------------------
 
+// Lettering is laid down as solid black, not blended and dithered. The panel
+// has no greys: a thin stroke that is partly paper comes out as a scatter of
+// dots, and small type disappears. (Upstream makes the same swap for its frame.)
+// A pixel counts as lettering once this much of it is covered, out of 256.
+constexpr uint32_t SOLID_COVER = 88;
+constexpr uint16_t SOLID_INK = 0;   // this canvas value is never dithered: see dither()
+
 struct Canvas {
   uint16_t *px;  // RGB565: a full RGB canvas would not leave room in 8 MB of PSRAM
   void fill(const uint8_t rgb[3]) {
@@ -480,6 +487,10 @@ void draw(Canvas &canvas, const uint8_t *rgb, const uint8_t *alpha, int sw, int 
       if (!weight) continue;
       uint32_t cover = weight * 256 / (15 * (sy1 - sy0) * (sx1 - sx0));  // 0..256
       uint16_t &out = canvas.px[y * WIDTH + x];
+      if (!rgb) {
+        if (cover >= SOLID_COVER) out = SOLID_INK;
+        continue;
+      }
       uint32_t r = (out >> 11) << 3, g = ((out >> 5) & 63) << 2, b = (out & 31) << 3;
       r = (sum[0] / weight * cover + r * (256 - cover)) >> 8;
       g = (sum[1] / weight * cover + g * (256 - cover)) >> 8;
@@ -509,6 +520,26 @@ bool drawLabel(Canvas &canvas, const LabelRecord &label, float dx, float dy, flo
   return true;
 }
 
+// Turns everything drawn on plain paper inside a box into solid lettering: a
+// pixel darkened by more than TITLE_DARKNESS/256 of the way to black becomes
+// ink, the rest goes back to paper. For the title, which the pack holds as a
+// picture. Its small first line is in a soft colour that is only about half
+// as dark as ink at its darkest, so the bar is low.
+constexpr int TITLE_DARKNESS = 40;
+void solidify(Canvas &canvas, float dx, float dy, float dw, float dh, const uint8_t paper[3]) {
+  int x0 = std::max(0, int(floorf(dx))), x1 = std::min(WIDTH, int(ceilf(dx + dw)));
+  int y0 = std::max(0, int(floorf(dy))), y1 = std::min(HEIGHT, int(ceilf(dy + dh)));
+  int paperLight = paper[0] * 3 + paper[1] * 6 + paper[2];
+  uint16_t blank = uint16_t((paper[0] >> 3) << 11 | (paper[1] >> 2) << 5 | paper[2] >> 3);
+  for (int y = y0; y < y1; y++) {
+    for (int x = x0; x < x1; x++) {
+      uint16_t &p = canvas.px[y * WIDTH + x];
+      int light = ((p >> 11) << 3) * 3 + (((p >> 5) & 63) << 2) * 6 + ((p & 31) << 3);
+      p = (paperLight - light) * 256 > paperLight * TITLE_DARKNESS ? SOLID_INK : blank;
+    }
+  }
+}
+
 // One line of text in the pack's footer font, centred on `centreX`, drawn at
 // its native size so the small type stays crisp.
 bool drawText(Canvas &canvas, const uint8_t *font, const char *text, float centreX, int top, const uint8_t ink[3]) {
@@ -536,12 +567,7 @@ bool drawText(Canvas &canvas, const uint8_t *font, const char *text, float centr
         int px = left + x, py = glyphTop + y;
         uint32_t cover = strip[y * stripW + stripX + x] * 256 / 15;
         if (!cover || px < 0 || py < 0 || px >= WIDTH || py >= HEIGHT) continue;
-        uint16_t &out = canvas.px[py * WIDTH + px];
-        uint32_t r = (out >> 11) << 3, gr = ((out >> 5) & 63) << 2, b = (out & 31) << 3;
-        r = (ink[0] * cover + r * (256 - cover)) >> 8;
-        gr = (ink[1] * cover + gr * (256 - cover)) >> 8;
-        b = (ink[2] * cover + b * (256 - cover)) >> 8;
-        out = uint16_t((r >> 3) << 11 | (gr >> 2) << 5 | b >> 3);
+        if (cover >= SOLID_COVER) canvas.px[py * WIDTH + px] = SOLID_INK;
       }
     }
     pen += g[5];
@@ -570,6 +596,13 @@ void dither(const Canvas &canvas, float saturation, uint8_t *frame) {
     std::fill(below - 3, below + (WIDTH + 1) * 3, 0);
     for (int x = 0; x < WIDTH; x++) {
       uint16_t p = canvas.px[y * WIDTH + x];
+      if (p == SOLID_INK) {
+        // Lettering: black, whatever error its neighbours have pushed here, and
+        // it passes none on. (CODES[0] is black, so there is nothing to OR in.)
+        uint8_t &ink = frame[(y * WIDTH + x) / 2];
+        ink = x & 1 ? uint8_t(ink & 0xF0) : uint8_t(0);
+        continue;
+      }
       int want[3] = {(p >> 11) * 255 / 31, ((p >> 5) & 63) * 255 / 63, (p & 31) * 255 / 31};
       int best = 0, bestDistance = INT32_MAX;
       for (int c = 0; c < 3; c++) want[c] = std::clamp(want[c] + here[x * 3 + c] / 16, 0, 255);
@@ -675,7 +708,10 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
   float collageW = (bounds.x1 - bounds.x0) * scale, collageH = (bounds.y1 - bounds.y0) * scale;
   float top = (HEIGHT - footerH - (titleH + gap + collageH)) / 2;
   float left = (WIDTH - collageW) / 2, collageTop = top + titleH + gap;
-  if (options.title) ok &= drawImage(canvas, title, (WIDTH - titleW) / 2, top, titleW, titleH);
+  if (options.title) {
+    ok &= drawImage(canvas, title, (WIDTH - titleW) / 2, top, titleW, titleH);
+    solidify(canvas, (WIDTH - titleW) / 2, top, titleW, titleH, head.paper);
+  }
   if (tiles.empty()) ok &= drawImage(canvas, empty, left, collageTop, collageW, collageH);
 
   auto place = [&](float x, float y) { return std::pair<float, float>{left + (x - bounds.x0) * scale, collageTop + (y - bounds.y0) * scale}; };

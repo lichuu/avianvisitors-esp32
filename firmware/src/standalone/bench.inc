@@ -104,7 +104,7 @@ bool benchShot() {
         error = "no asset pack in flash";
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
-        Serial.println("shot | panel on|off | probe | portal | clear | erase | sleep | reboot");
+        Serial.println("shot | panel on|off | probe | net | portal | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
         Serial.println("      quietStart quietEnd pollMinutes");
       } else if (command == "status") {
@@ -132,6 +132,23 @@ bool benchShot() {
       } else if (command == "panel") {
         benchPanel = rest == "on";
         Serial.printf("panel %s\n", benchPanel ? "driven" : "not driven");
+      } else if (command == "net") {
+        // Join Wi-Fi and say what the network handed out and what resolves.
+        bool networkTime = false;
+        if (!connect(networkTime)) {
+          error = "could not join Wi-Fi";
+        } else {
+          Serial.printf("ip %s, gateway %s, mask %s, rssi %d dBm, channel %d\n", WiFi.localIP().toString().c_str(),
+                        WiFi.gatewayIP().toString().c_str(), WiFi.subnetMask().toString().c_str(), WiFi.RSSI(), WiFi.channel());
+          Serial.printf("dns %s and %s, clock %s\n", WiFi.dnsIP(0).toString().c_str(), WiFi.dnsIP(1).toString().c_str(),
+                        networkTime ? "set" : "not set");
+          for (const char *host : {"app.birdweather.com", "api.zippopotam.us", "pool.ntp.org", "example.com"}) {
+            IPAddress found;
+            uint32_t asked = millis();
+            bool ok = WiFi.hostByName(host, found);
+            Serial.printf("  %s -> %s (%lu ms)\n", host, ok ? found.toString().c_str() : "FAILED", millis() - asked);
+          }
+        }
       } else if (command == "probe") {
         el133uf1::probe(Serial);
       } else if (command == "portal") {
