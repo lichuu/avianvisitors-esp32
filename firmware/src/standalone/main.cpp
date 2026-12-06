@@ -282,10 +282,14 @@ bool connect(bool &networkTime) {
   if (WiFi.status() != WL_CONNECTED) return false;
   // The clock keeps running through deep sleep, so a failed sync is survivable.
   // sntp is started directly: configTime() would reset the time zone to UTC.
-  sntp_setoperatingmode(SNTP_OPMODE_POLL);
-  sntp_setservername(0, "pool.ntp.org");
-  sntp_setservername(1, "time.nist.gov");
-  if (!sntp_enabled()) sntp_init();
+  // Its settings may only be touched while it is stopped; a second connect
+  // in one power-up (the bench does this) finds it already running.
+  if (!sntp_enabled()) {
+    sntp_setoperatingmode(SNTP_OPMODE_POLL);
+    sntp_setservername(0, "pool.ntp.org");
+    sntp_setservername(1, "time.nist.gov");
+    sntp_init();
+  }
   uint32_t asked = millis();
   while (sntp_get_sync_status() != SNTP_SYNC_STATUS_COMPLETED && millis() - asked < 10000) delay(100);
   networkTime = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED || clockSet();
@@ -361,7 +365,10 @@ void setup() {
   restoreTimezone();
   pack = mapPack();
 #ifdef BENCH
-  benchConsole();  // nothing happens on the bench until it is asked for
+  // On the bench nothing happens until it is asked for, except after the
+  // console's `sleep`: that wake runs as a real one would, then comes back here.
+  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED) benchConsole();
+  Serial.printf("woke from deep sleep (cause %d)\n", esp_sleep_get_wakeup_cause());
 #endif
   if (!pack) {
     Serial.println("no asset pack in flash: run `platformio run -e standalone -t uploadassets`");
