@@ -60,11 +60,18 @@ BOARD_L, BOARD_W, BOARD_T = 80.0, 41.23, 1.6
 BOARD_HOLES = ((2.47, 2.56), (38.68, 2.56), (2.47, 77.46), (38.68, 77.46))  # (across, along), 2.5 mm
 BOARD_SOCKET_AT = 56.76              # ribbon socket centre, along the board from its USB end
 BOARD_KEY1, BOARD_RESET, BOARD_SWITCH = 31.59, 59.59, 69.66  # along the board, on its button edge
-# The buttons push sideways, out of the board's edge. PROVISIONAL until measured on the board:
+# The buttons push sideways, out of the board's edge. Measured on the board (calipers):
 PLUNGER_OUT = 1.2                    # how far a plunger tip stands past the board's edge
-PLUNGER_BELOW = 1.75                 # plunger centre below the board (parts face the cover's floor)
+PLUNGER_BELOW = 2.2                  # plunger centre below the board (parts face the cover's floor)
 TAB_T = 1.2                          # thickness of a press-tab's flexing tongue
-BOARD_STANDOFF = 5.4                 # PROVISIONAL: parts face the cover's floor; confirm on the real board
+# Parts face the cover's floor. The tallest part stands 5.9 off the board.
+BOARD_STANDOFF = 6.9
+# The XIAO's USB-C port faces the button edge (photo), so the bent plug sits off
+# the board between it and the battery. The plug is 8 thick and reaches about 6.9
+# below the board (hard to measure), so the floor under it is sunk instead of
+# raising the board: anything up to 8.4 below the board clears.
+BOARD_USB = 13.7                     # port centre, along the board from its USB end (photo)
+PLUG_POCKET = 1.5                    # depth sunk into the floor under the plug
 PEG_D = 2.2
 
 # --- the battery (7565121 pouch cell) and the USB-C panel socket --------------------
@@ -216,12 +223,20 @@ for along in (BOARD_KEY1, BOARD_RESET):
     y_tip = BOARD_Y1 + PLUNGER_OUT
     yb = y_tip + 0.3 - (plunger_z - Z_FLOOR)   # the wedge clears the plunger by 0.3 mm at rest
     yh = yb + 26                               # the tongue's hinge
-    wedge_top = Z_FLOOR + 5.0
+    wedge_top = plunger_z + 1.5                # the slope reaches past the plunger's top
     box("Press-tab wedge", xc - 3, yb, Z_FLOOR, xc + 3, yb + 8, wedge_top, B)
-    step("solid.chamfer", name="Press-tab ramp", body=B, distance=4.9, tangent_chain=False, edges=[[xc, yb, wedge_top]])
+    step("solid.chamfer", name="Press-tab ramp", body=B, distance=wedge_top - Z_FLOOR - 0.1, tangent_chain=False,
+         edges=[[xc, yb, wedge_top]])
+    # The switch bodies hang below the board as far as its edge: the foot of the
+    # ramp is cut back to stay outside it, leaving only the slope that meets the plunger.
+    box("Press-tab ramp relief", xc - 3.5, yb - 1, Z_FLOOR + 0.01, xc + 3.5, BOARD_Y1 + 0.3, wedge_top + 1, B, "cut")
     box("Press-tab thinning", xc - 4, yb + 8.2, Z_COVER_BACK + TAB_T, xc + 4, yh, Z_FLOOR + 0.1, B, "cut")
     for x0, x1, y0, y1 in ((xc - 5, xc - 4, yb - 1.2, yh), (xc + 4, xc + 5, yb - 1.2, yh), (xc - 5, xc + 5, yb - 1.2, yb - 0.2)):
         box("Press-tab slot", x0, y0, Z_COVER_BACK - 1, x1, y1, Z_FLOOR + 1, B, "cut")
+# The bent plug's pocket: from the board's edge to past the plug's end, wide enough
+# for the cable to leave it towards the board's USB end, away from the press-tabs.
+usb_x = BOARD_X1 - BOARD_USB
+box("Plug pocket", usb_x - 9, BOARD_Y1 + 0.3, Z_FLOOR - PLUG_POCKET, usb_x + 18, BOARD_Y1 + 24, Z_FLOOR + 0.01, B, "cut")
 # The power switch is only for shipping and storage: a small window for a pen tip.
 box("Switch window", BOARD_X1 - BOARD_SWITCH - 6, BOARD_Y1 + 0.4, Z_COVER_BACK - 1,
     BOARD_X1 - BOARD_SWITCH + 6, BOARD_Y1 + 7, Z_FLOOR + 1, B, "cut")
@@ -260,9 +275,18 @@ for sx in (1, -1):
 
 step("appearance.assign", bodies=[B], color="#3b3f46")
 TEST = "--test" in sys.argv
+# --test=board: the floor under the driver board (posts, press-tabs, switch window,
+# plug pocket); --test=usb: the bottom edge round the USB-C socket.
+TEST_PART = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--test=")), None)
 if LATCH_TEST:
     box("Latch test strip", 90, -62, Z_COVER_BACK - 1, COVER_W / 2 + 1, 62, 1, B, "intersect")
     step("file.export_3mf", path="backing-latch-test.3mf", bodies=[B], quality="fine")
+elif TEST_PART == "board":
+    box("Board test", BOARD_X0 - 6, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 + 16, BOARD_Y1 + 26.5, 1, B, "intersect")
+    step("file.export_3mf", path="backing-test-board.3mf", bodies=[B], quality="fine")
+elif TEST_PART == "usb":
+    box("USB test", USB_X - 20, -COVER_H / 2 - 1, Z_COVER_BACK - 1, USB_X + 20, USB_Y0 + USB_LEN + 6, 1, B, "intersect")
+    step("file.export_3mf", path="backing-test-usb.3mf", bodies=[B], quality="fine")
 elif TEST:
     # The bottom corner on the driver board's side: the rim, a rim screw hole,
     # the reset press-tab and the switch window.
@@ -276,7 +300,7 @@ else:
     step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
     step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
 
-name = "backing-test" if TEST or LATCH_TEST else "backing"
+name = f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST or LATCH_TEST else "backing"
 script = os.path.join(HERE, name + ".script.json")
 with open(script, "w") as f:
     json.dump({"commands": steps}, f, indent=1)
