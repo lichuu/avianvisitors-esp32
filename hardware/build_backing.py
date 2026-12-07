@@ -2,8 +2,8 @@
 """Build the printed back cover for the frame with SolidCraft.
 
   hardware/build_backing.py        # writes backing.sc, backing-*.3mf, backing.step
-  hardware/build_backing.py --latch-test   # backing-latch-test.3mf: a strip of rim with
-                                           # three latches, to check the snap into the groove
+  hardware/build_backing.py --test=board|usb   # backing-test-board/usb.3mf: the board
+                                   # area or the USB corner, for a fit print
   hardware/build_backing.py --test # writes backing-test-corner.3mf: one corner, to
                                    # try the fit and a press-tab cheaply
 
@@ -49,11 +49,17 @@ COVER_W, COVER_H, COVER_D = 231.0, 317.6, 10.0
 WALL = 3.0                           # back wall
 CORNER_R, CHAMFER = 12.0, 2.0
 SEAM_Y = 32.0                        # where the two printed halves meet
-# Snap latches into the groove round the inside of the recess.
-# Only the part of the groove above the MDF is free: the leg cannot pass the
-# MDF's edge. The barb is centred in that part and sized to fit it.
-LATCH_AT = (-57.0, 0.0, 57.0)        # along each long side; between the MDF's clips whichever way round it goes in
-LATCH_T, LATCH_GAP = 1.4, 0.3        # leg thickness, leg-to-wall clearance
+# Four countersunk wood screws hold the cover on, two through each printed half,
+# in the rim along the top and bottom edges. The cover hangs the frame from its
+# keyhole, so they carry its weight; snap latches into the recess's groove could
+# not (only 1.75 mm of the groove is clear of the MDF, which leaves a barb about
+# 0.5 mm of grip, and on the long sides the weight slides them along it). Along
+# the top and bottom the wood runs 9.5 mm past the recess, so a screw there
+# misses the groove; along the sides it would not. #4 x 3/4" flat-head or
+# M3 x 20 countersunk wood screws, into 2 mm pilot holes about 10 mm deep.
+SCREW_X, SCREW_Y = 60.0, 153.7       # each screw at (+/-X, +/-Y)
+SCREW_D = 2.85                       # the screw's thread (a #4 is 2.84, M3 is 3)
+SCREW_HOLE, SCREW_HEAD = 3.4, 6.4    # clearance hole; the countersink at the back face, 90 degrees
 
 # --- the driver board (Seeed's EE02 KiCad file) ----------------------------------
 BOARD_L, BOARD_W, BOARD_T = 80.0, 41.23, 1.6
@@ -101,12 +107,9 @@ BOARD_X0 = BOARD_X1 - BOARD_L
 BOARD_Y0 = PANEL_Y0 + 21.4                   # where the folded ribbon reaches, with slack
 BOARD_Y1 = BOARD_Y0 + BOARD_W                # the edge with the buttons
 BATT_X0, BATT_Y0 = -BATT_L / 2, BOARD_Y1 + 29.9
-# The groove, as depths below the back of the wood, and what the stack leaves of it.
-GROOVE_NEAR, GROOVE_FAR = FRAME_T - GROOVE_END, FRAME_T - GROOVE_START
-MDF_BELOW_BACK = REBATE_D + Z_MDF_BACK
-LATCH_FAR = min(GROOVE_FAR, MDF_BELOW_BACK) - 0.2     # the barb's deep end, kept off the MDF
-LATCH_BARB = min(1.2, (LATCH_FAR - GROOVE_NEAR) / 2)  # reach = half its height, for 45-degree faces
-LATCH_DEPTH = LATCH_FAR - LATCH_BARB                  # the barb's centre
+# A screw's thread must stay out of the groove and inside the wood's edge.
+assert SCREW_Y - SCREW_D / 2 - REBATE_H / 2 >= GROOVE_DEPTH, "rim screws would cut into the groove"
+assert COVER_H / 2 - SCREW_Y - SCREW_D / 2 >= 3, "rim screws too near the frame's edge"
 
 steps = []
 
@@ -173,42 +176,6 @@ box("Cavity", -REBATE_W / 2 + 2, -REBATE_H / 2 + 2, Z_FLOOR, REBATE_W / 2 - 2, R
 # sawtooth hangers are riveted to that MDF and stand a few millimetres above
 # it, so the cover has to stay clear of the whole recess.
 
-# Latches: the frame has a groove all round the inside of its recess (the MDF's
-# clip tips sit in it). A latch is a thin leg standing up from the lid's floor
-# against the recess wall, with a barb that snaps into that groove. The rim is
-# cut away around the leg so it can flex over its whole length.
-def latch(side, y, depth):
-    """side: +1 or -1 (which long side); y: along that side; depth: how far the
-    groove's centre is below the back surface of the wood."""
-    wall = side * REBATE_W / 2
-    def xs(a, b):  # distances inward from the wall, as an ordered x range
-        return sorted((wall - side * a, wall - side * b))
-    zb = Z_FRAME_BACK + depth
-    x0, x1 = xs(-0.5, 4.0)
-    box("Latch relief", x0, y - 5, Z_FLOOR, x1, y + 5, Z_FRAME_BACK + 1, B, "cut")
-    x0, x1 = xs(LATCH_GAP, LATCH_GAP + LATCH_T)
-    box("Latch leg", x0, y - 4, Z_FLOOR, x1, y + 4, zb + LATCH_BARB, B)
-    x0, x1 = xs(LATCH_GAP - LATCH_BARB, LATCH_GAP)
-    box("Latch barb", x0, y - 4, zb - LATCH_BARB, x1, y + 4, zb + LATCH_BARB, B)
-    tip = wall - side * (LATCH_GAP - LATCH_BARB)
-    for z in (zb + LATCH_BARB, zb - LATCH_BARB):  # 45 degrees both ways: prints without support, and can be pulled back out
-        step("solid.chamfer", name="Latch barb slope", body=B, distance=LATCH_BARB - 0.01, tangent_chain=False, edges=[[tip, y, z]])
-
-
-LATCH_TEST = "--latch-test" in sys.argv
-if LATCH_TEST:
-    # Three latches a quarter of a millimetre apart around the computed depth.
-    for y, depth in ((-40, LATCH_DEPTH - 0.25), (0, LATCH_DEPTH), (40, LATCH_DEPTH + 0.25)):
-        latch(1, y, depth)
-    # One, two and three dimples in the back mark which is which.
-    for i, y in enumerate((-40, 0, 40)):
-        for k in range(i + 1):
-            cylinder("Latch marker", 100, y - 4 + 4 * k, Z_COVER_BACK - 1, Z_COVER_BACK + 0.8, 2.4, B, "cut")
-else:
-    for side in (1, -1):
-        for y in LATCH_AT:
-            latch(side, y, LATCH_DEPTH)
-
 # Driver board: a standoff with a peg under each of its four mounting holes.
 for across, along in BOARD_HOLES:
     x, y = BOARD_X1 - along, BOARD_Y1 - across
@@ -265,23 +232,24 @@ for sx in (1, -1):
     xc, zc = USB_X + sx * USB_HOLES / 2, USB_Z0 + USB_FLANGE_H / 2
     box("USB screw slot", xc - 2.5, y_out - 1, zc - 1.7, xc + 2.5, USB_Y0 + 0.1, zc + 1.7, B, "cut")
 
-# Keyhole for a wall screw, and optional screws into the frame.
+# Keyhole for a wall screw, and the four screws into the frame. The screw heads
+# sink flush, so the back still lies flat on the wall; the countersink faces the
+# print bed and its 45-degree cone prints without support.
 cylinder("Keyhole head", 0, 118, Z_COVER_BACK - 1, Z_FLOOR + 1, 9, B, "cut")
 box("Keyhole slot", -2.3, 118, Z_COVER_BACK - 1, 2.3, 130, Z_FLOOR + 1, B, "cut")
 for sx in (1, -1):
     for sy in (1, -1):
-        cylinder("Rim screw hole", sx * 111.5, sy * 100, Z_COVER_BACK - 1, Z_FRAME_BACK + 1, 3.4, B, "cut")
-        cylinder("Rim screw counterbore", sx * 111.5, sy * 100, Z_COVER_BACK - 1, Z_COVER_BACK + 3, 6.6, B, "cut")
+        x, y = sx * SCREW_X, sy * SCREW_Y
+        cylinder("Rim screw hole", x, y, Z_COVER_BACK - 1, Z_FRAME_BACK + 1, SCREW_HOLE, B, "cut")
+        step("solid.chamfer", name="Rim screw countersink", body=B, distance=(SCREW_HEAD - SCREW_HOLE) / 2,
+             tangent_chain=False, edges=[[x + SCREW_HOLE / 2, y, Z_COVER_BACK]])
 
 step("appearance.assign", bodies=[B], color="#3b3f46")
 TEST = "--test" in sys.argv
 # --test=board: the floor under the driver board (posts, press-tabs, switch window,
 # plug pocket); --test=usb: the bottom edge round the USB-C socket.
 TEST_PART = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--test=")), None)
-if LATCH_TEST:
-    box("Latch test strip", 90, -62, Z_COVER_BACK - 1, COVER_W / 2 + 1, 62, 1, B, "intersect")
-    step("file.export_3mf", path="backing-latch-test.3mf", bodies=[B], quality="fine")
-elif TEST_PART == "board":
+if TEST_PART == "board":
     box("Board test", BOARD_X0 - 6, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 + 16, BOARD_Y1 + 26.5, 1, B, "intersect")
     step("file.export_3mf", path="backing-test-board.3mf", bodies=[B], quality="fine")
 elif TEST_PART == "usb":
@@ -300,7 +268,7 @@ else:
     step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
     step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
 
-name = f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST or LATCH_TEST else "backing"
+name = f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST else "backing"
 script = os.path.join(HERE, name + ".script.json")
 with open(script, "w") as f:
     json.dump({"commands": steps}, f, indent=1)

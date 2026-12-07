@@ -131,18 +131,21 @@
     </form>
   </section>
 
-  <!-- 4. latch -->
+  <!-- 4. frame screws -->
   <section class="item">
     <div>
-      <h2><span class="n" data-step="latch">4</span>Which latch clicked best</h2>
-      <p class="why">The second test strip had three latches at slightly different depths. The back of the strip has
-        one, two or three dimples by each one to tell them apart.</p>
-      <svg id="latchDrawing" viewBox="0 0 700 150" role="img" aria-label="The latch strip, with one, two and three dimples"></svg>
+      <h2><span class="n" data-step="screws">4</span>Screws into the frame</h2>
+      <p class="why">No latches: none on the test strip clicked in well enough, and they could not have carried the frame
+        anyway, because it hangs from the cover's keyhole. Four countersunk wood screws hold it instead, two through each
+        printed half, along the top and bottom edges where the wood is widest and the screws miss the groove. The heads
+        sit flush, so the frame still hangs flat, and nothing is glued.</p>
+      <svg id="screwDrawing" viewBox="0 0 700 210" role="img" aria-label="End-on cut through the top edge: the cover's rim, a countersunk screw into the frame, missing the groove"></svg>
     </div>
-    <form class="form" data-group="latch">
-      <label class="choice"><span>The one that clicked in best had…</span>
-        <select name="latch"><option value="">?</option><option>1 dimple (shallowest)</option><option>2 dimples (middle)</option><option>3 dimples (deepest)</option><option>don't remember: use the middle</option></select>
-        <small>Best = snaps in with a click, holds when you tug, and still comes out without breaking.</small></label>
+    <form class="form" data-group="screws">
+      <label class="choice"><span>Four of these</span>
+        <select name="screws"><option value="">?</option><option>#4 × 3/4" flat-head wood screws</option><option>M3 × 20 countersunk wood screws</option><option>already have something close</option></select>
+        <small>Either fits. Put the cover on, mark through each hole, and drill a 5/64" (2 mm) pilot about 10 mm deep:
+          oak is hard and the screw is about 4 mm from the frame's edge.</small></label>
     </form>
   </section>
 
@@ -150,8 +153,8 @@
   <section class="item">
     <div>
       <h2><span class="n" data-step="finish">5</span>Material, colour and the inscription</h2>
-      <p class="why">The latches and press-tabs bend every time they're used; both strips you liked were PETG. Wood PLA tends to
-        snap in thin bending parts. The inscription is optional: it goes in the middle of the back.</p>
+      <p class="why">The press-tabs bend every time they're pressed. PETG takes that; wood PLA tends to snap in thin bending
+        parts. The inscription is optional: it goes in the middle of the back.</p>
     </div>
     <form class="form" data-group="finish">
       <label class="choice"><span>Filament</span>
@@ -209,10 +212,10 @@ const STEPS = {
   board: () => val("button_push") && num("board_thickest") !== null && num("plunger_out") !== null && num("plunger_centre") !== null,
   plug: () => num("plug_thickest") !== null,
   antenna: () => !!val("antenna_kind") && (val("antenna_kind").startsWith("not sure") || (num("antenna_long") !== null && num("antenna_wide") !== null)),
-  latch: () => !!val("latch"),
+  screws: () => !!val("screws"),
   finish: () => !!val("material"),
 };
-const NAMES = { board: "Driver board", plug: "Plug thickness", antenna: "Antenna", latch: "Latch", finish: "Material" };
+const NAMES = { board: "Driver board", plug: "Plug thickness", antenna: "Antenna", screws: "Frame screws", finish: "Material" };
 
 function update() {
   const all = {};
@@ -223,7 +226,7 @@ function update() {
   localStorage.setItem(STORE, JSON.stringify(all));
 
   // Progress pills and the step badges.
-  const pills = [`<span class="pill done">✓ USB extension</span>`, `<span class="pill done">✓ Screws</span>`];
+  const pills = [`<span class="pill done">✓ USB extension</span>`, `<span class="pill done">✓ USB screws</span>`];
   for (const [key, ready] of Object.entries(STEPS)) {
     const ok = ready();
     pills.push(`<span class="pill ${ok ? "done" : "todo"}">${ok ? "✓" : "○"} ${NAMES[key]}</span>`);
@@ -312,15 +315,29 @@ function drawPlug() {
   document.getElementById("plugDrawing").innerHTML = p.join("");
 }
 
-function drawLatch() {
-  const p = [];
-  p.push(`<rect x="40" y="30" width="620" height="70" rx="8" fill="#3b3f46" stroke="#1a1a1c"/>`);
-  [170, 350, 530].forEach((x, i) => {
-    for (let k = 0; k <= i; k++) p.push(`<circle cx="${x - i * 9 + k * 18}" cy="65" r="6" fill="#1e2024" stroke="#666"/>`);
-    p.push(`<text x="${x}" y="122" text-anchor="middle">${["1 dimple: shallowest", "2 dimples: middle", "3 dimples: deepest"][i]}</text>`);
-  });
-  p.push(`<text x="350" y="20" text-anchor="middle" class="note">the flat back of the strip (look for the small round dimples)</text>`);
-  document.getElementById("latchDrawing").innerHTML = p.join("");
+// End-on cut through the top edge, to scale: x outward from the recess wall,
+// d up from the cover's back face (the frame's back is at d = 10). From build_backing.py.
+function drawScrews() {
+  const S = 8, X = x => 330 + x * S, Y = d => 196 - d * S, p = [];
+  const rect = (x0, d0, x1, d1, fill, extra = "") =>
+    p.push(`<rect x="${X(x0)}" y="${Y(d1)}" width="${(x1 - x0) * S}" height="${(d1 - d0) * S}" fill="${fill}" ${extra}/>`);
+  const edge = 9.575, screwAt = 4.475;
+  rect(0, 10, edge, 23, "#c4a070", 'stroke="#1a1a1c"');                     // the frame's wood beside the recess
+  rect(0, 12.7, 3, 15.7, "var(--paper)");                                    // the groove in the recess wall
+  rect(-14, 14.45, -0.5, 18.05, "#7a5a3c", 'stroke="#1a1a1c"');              // MDF back, inside the recess
+  p.push(`<path d="M${X(-14)},${Y(0)} H${X(edge - 2)} L${X(edge)},${Y(2)} V${Y(10)} H${X(-2)} V${Y(3)} H${X(-14)} Z" fill="#3b3f46" stroke="#1a1a1c"/>`);
+  const w = 2.85 / 2, h = 6.4 / 2;                                           // the screw: thread, then a 90-degree head
+  p.push(`<path d="M${X(screwAt - h)},${Y(0)} H${X(screwAt + h)} L${X(screwAt + w)},${Y(h - w)} V${Y(19)} L${X(screwAt)},${Y(19.8)} L${X(screwAt - w)},${Y(19)} V${Y(h - w)} Z" fill="#b9bcc2" stroke="#1a1a1c"/>`);
+  const label = (x, y, text, anchor = "start") => p.push(`<text x="${x}" y="${y}" text-anchor="${anchor}" class="note">${text}</text>`);
+  label(X(edge) + 10, Y(18), "frame (oak)");
+  label(X(-0.8), Y(12.9), "groove →", "end");
+  label(X(-7), Y(18.6), "MDF back", "middle");
+  label(X(edge) + 10, Y(8.6), "screw, 19 mm");
+  label(X(edge) + 10, Y(3), "cover rim");
+  label(X(-14), Y(-1.6), "back of the cover: lies on the wall", "start");
+  p.push(`<line x1="${X(0)}" x2="${X(0)}" y1="${Y(10)}" y2="${Y(22.4)}" stroke="#a53c38" stroke-dasharray="3 3"/>`);
+  label(X(0) - 4, Y(21.6), "recess wall", "end");
+  document.getElementById("screwDrawing").innerHTML = p.join("");
 }
 
 for (const f of forms) f.addEventListener("input", e => { e.target.classList.remove("guess"); update(); });
@@ -330,7 +347,7 @@ document.getElementById("copy").addEventListener("click", async () => {
   setTimeout(() => document.getElementById("copied").hidden = true, 1500);
 });
 drawPlug();
-drawLatch();
+drawScrews();
 update();
 </script>
 </html>

@@ -207,8 +207,14 @@ FLYJOE oak frame upstream's backing fits. The frame's own MDF back and clips
 keep holding the panel stack; the lid has pegs for the driver board, a battery pocket, a seat for a USB-C panel
 socket, and press-tabs over the board's side-push buttons. Every dimension is
 a number at the top of the script; it writes `backing.sc`, two `.3mf` halves
-and `backing.step`. Print in PETG, back face down, no supports. The values
-marked PROVISIONAL in the script have not been checked against the parts.
+and `backing.step`. Print in PETG, back face down, no supports.
+
+The frame hangs from the keyhole in the lid, so the lid is screwed to the
+frame rather than glued: four #4 x 3/4" flat-head (or M3 x 20 countersunk)
+wood screws, two through each half along the top and bottom edges, where the
+wood is wide enough for them to miss the groove in the recess wall. Put the
+lid on, mark through the holes, and drill 2 mm pilot holes about 10 mm deep.
+The heads sit flush with the back.
 
 ## Flashing
 
