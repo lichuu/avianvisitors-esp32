@@ -40,6 +40,34 @@ uvx platformio run -e standalone -t uploadassets
 `build_pack.py --title/--subtitle` change the title; `--no-flight` halves the
 pack. It needs the 16 MB flash of the XIAO ESP32-S3 Plus.
 
+### Illustration bundles
+
+The built-in art is upstream's 333 birds of western North America. `--bundle`
+draws a set from [avianvisitors.com/bundles](https://avianvisitors.com/bundles)
+(copy its ID from the page):
+
+```bash
+docker run --rm --shm-size 1g -v "$PWD/tools:/tools:ro" -v "$PWD/firmware:/out" \
+    avian-birdframe python /tools/build_pack.py /out/assets.bin --bundle <BUNDLE_ID>
+```
+
+Upstream's own installer downloads the set and checks every file against the
+catalog. The set's birds are drawn in its art; a bird it lacks keeps the
+built-in art, because most sets are a region's additions and hold none of the
+built-in birds. Repeat `--bundle` for several regions of one style, and
+`--bundle-cache DIR` keeps the downloads between builds.
+
+The frame has 11.4 MB of flash for art and the built-in birds use 9.3 MB, so
+the builder refuses a pack that will not fit. The small regional sets (20 to
+54 birds) fit beside the built-in birds; the large ones need `--no-flight`.
+
+Bundles carry their own licences (CC BY-NC-SA 4.0 for every set today): the
+builder prints the credit line to pass on with the frame.
+
+A frame takes whatever art its update feed offers, so the feed has to be built
+with the same bundles: set the repository variable `PACK_BUNDLES` to the IDs
+and the release workflow builds its pack with them.
+
 On first power-up the panel shows instructions and the frame becomes a Wi-Fi
 network called **Avian Frame**. Join it from a phone, pick the home network,
 enter a postal code, and save. The KEY1 button (under the press-tab on the

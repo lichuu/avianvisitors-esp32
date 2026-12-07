@@ -28,11 +28,16 @@ jobs:
           restore-keys: |
             pio-esp32-${{ runner.os }}-
 
+      # Frames take whatever artwork the feed offers, so a frame flashed with a
+      # bundle needs the feed built with the same one: the repository variable
+      # PACK_BUNDLES holds bundle IDs for build_pack.py (empty: built-in art).
       - name: Build the asset pack
+        env:
+          PACK_BUNDLES: ${{ vars.PACK_BUNDLES }}
         run: |
           docker build -t avian-birdframe server
           mkdir pack && chmod 777 pack
-          docker run --rm --shm-size 1g -v "$PWD/tools:/tools:ro" -v "$PWD/pack:/out" \
+          docker run --rm --shm-size 1g -e PACK_BUNDLES -v "$PWD/tools:/tools:ro" -v "$PWD/pack:/out" \
             avian-birdframe python /tools/build_pack.py /out/assets.bin
           cp pack/assets.bin firmware/assets.bin
 

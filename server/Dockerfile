@@ -21,7 +21,11 @@ RUN git init -q /opt/AvianVisitors \
  && git checkout -q FETCH_HEAD \
  && rm -rf .git
 
-RUN useradd --create-home --uid 1000 birdframe && mkdir /data /config && chown birdframe /data /config
+# Upstream's bundle installer reads its vendored catalog only if the user
+# running it owns the file (on the Pi it runs as root); tools/build_pack.py
+# runs it here as birdframe.
+RUN useradd --create-home --uid 1000 birdframe && mkdir /data /config \
+ && chown birdframe /data /config /opt/AvianVisitors/frame/vendor/catalog-v1.json
 USER birdframe
 # Upstream keeps its cache and bundles under ~/.birdframe.
 ENV HOME=/data PYTHONUNBUFFERED=1

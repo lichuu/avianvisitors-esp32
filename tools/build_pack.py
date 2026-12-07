@@ -11,6 +11,12 @@ mask), upstream's packing silhouette, and the name label as upstream's frontend
 drew it at three tile sizes. It also holds the title (with and without its
 small first line), the empty-nest card, the setup screen, and letter shapes
 for the footer line. Format: see firmware/lib/collage/pack.h.
+
+--bundle ID (repeat it for several regions of one style) draws a bundle from
+avianvisitors.com/bundles: upstream's installer downloads and verifies it, and
+its birds replace or join the built-in ones. A bird the bundle lacks keeps the
+built-in art, because most bundles are a region's additions to the built-in
+set and hold none of its birds.
 """
 from __future__ import annotations
 
@@ -21,6 +27,7 @@ import io
 import json
 import os
 import struct
+import tempfile
 import zlib
 import sys
 
@@ -46,6 +53,43 @@ CELL = 4  # css px per label collision cell: upstream's GRID_STRIDE
 ART_BITS = 2    # alpha depth kept for artwork edges
 LABEL_BITS = 1  # and for lettering, which is captured at 3x and scaled down
 FOOTER_PX = 30  # size of the footer line's type, in panel pixels
+PARTITION = 0xAF0000  # the assets partition in firmware/partitions_standalone.csv
+
+
+def install_bundles(ids, root):
+    """Install bundles into `root` with upstream's installer, which checks every
+    file against the catalog's hashes. Returns their size and silhouette tables
+    (keyed as the frontend's: slug, slug-2), slug -> PNG path, slug ->
+    (scientific, common) name, and a credit line."""
+    import bundle_runtime  # upstream; capture put its directory on the path
+    try:
+        bundle_runtime.use_many(list(ids), root=root, config={}, all_species=True)
+        bundle = bundle_runtime.active_bundle(root)
+    except bundle_runtime.BundleError as error:
+        raise SystemExit(f"bundle: {error}")
+    dims = json.load(open(bundle.dims_path))
+    masks = json.load(open(bundle.masks_path))
+    art = {}
+    for slug in bundle.index["assets"]:
+        for pose, suffix in (("perched", ""), ("flight", "-2")):
+            path = bundle.resolve(slug, pose)  # re-checks the file's hash
+            if path and slug + suffix in dims:
+                art[slug + suffix] = str(path)
+    # The chosen bundle's manifest, plus one per further region and the base
+    # set an extension builds on.
+    names, credits = {}, []
+    for name in sorted(os.listdir(bundle.directory), key=lambda n: n != "manifest.json"):
+        if name in ("index.json", "dims.json", "masks.json", "selection.json") or not name.endswith(".json"):
+            continue
+        manifest = json.load(open(os.path.join(bundle.directory, name)))
+        for bird in manifest.get("species", []):
+            names.setdefault(capture.slugify(bird["scientific_name"]),
+                             (bird["scientific_name"], bird.get("common_name", "")))
+        credit = (f"{manifest['name']} ({manifest.get('coverage', {}).get('label', manifest['id'])}) by "
+                  f"{manifest['attribution']['creator']}, {manifest['license']['spdx']}")
+        if credit not in credits:
+            credits.append(credit)
+    return dims, masks, art, names, "; ".join(credits)
 
 
 def coverage(alpha: Image.Image, bits: int) -> bytes:
@@ -191,13 +235,41 @@ def main():
     ap.add_argument("--subtitle", default="Heard Today")
     ap.add_argument("--no-flight", action="store_true", help="leave out flight poses (halves the pack)")
     ap.add_argument("--only", help="comma-separated slugs, for a quick test pack")
+    ap.add_argument("--bundle", action="append", metavar="ID",
+                    default=[b for b in os.environ.get("PACK_BUNDLES", "").replace(",", " ").split() if b],
+                    help="draw this bundle from avianvisitors.com/bundles; repeat for several regions "
+                         "of one style (default: $PACK_BUNDLES)")
+    ap.add_argument("--bundle-cache", metavar="DIR", help="keep downloaded bundles here between builds")
+    ap.add_argument("--max-bytes", type=int, default=PARTITION, help="refuse a pack larger than the frame's flash")
     args = ap.parse_args()
 
     dims = json.load(open(os.path.join(capture.FRONTEND, "dims.json")))
     masks = json.load(open(os.path.join(capture.FRONTEND, "masks.json")))
+    art = {slug: os.path.join(capture.ART, slug + ".png") for slug in dims}
     english = json.load(open(os.path.join(capture.UPSTREAM, "model", "l18n", "labels_en.json")))
     named = {capture.slugify(sci): (sci, com) for sci, com in english.items()}
     named.update(EXTRA_NAMES)
+    built_in = {k for k in dims if not k.endswith("-2") and k in masks}
+    scratch = None
+    if args.bundle:
+        scratch = None if args.bundle_cache else tempfile.TemporaryDirectory(prefix="bundles-")
+        b_dims, b_masks, b_art, b_names, credit = install_bundles(args.bundle, args.bundle_cache or scratch.name)
+        birds = {slug for slug in b_art if not slug.endswith("-2")}
+        nameless = sorted(b for b in birds if b not in named and not b_names.get(b, ("", ""))[1])
+        for base in birds - set(nameless):
+            named.setdefault(base, b_names.get(base))
+            for slug in (base, base + "-2"):
+                if slug in b_art:
+                    dims[slug], masks[slug], art[slug] = b_dims[slug], b_masks[slug], b_art[slug]
+                else:
+                    # No flight pose in the bundle: the bird stays perched rather
+                    # than fly in the built-in style.
+                    for table in (dims, masks, art):
+                        table.pop(slug, None)
+        print(f"bundle: {credit}")
+        print(f"bundle: {len(birds) - len(nameless)} birds, {len(birds - built_in - set(nameless))} of them not built in")
+        if nameless:
+            print("bundle: left out, no English name: " + ", ".join(nameless))
     bases = sorted(k for k in dims if not k.endswith("-2") and k in masks)
     if args.only:
         bases = [b for b in bases if b in args.only.split(",")]
@@ -206,7 +278,7 @@ def main():
         raise SystemExit("no English name for: " + ", ".join(missing))
     species = [{"sci": named[b][0], "com": named[b][1], "n": 100, "slug": b} for b in bases]
 
-    cap = capture.Capturer()
+    cap = capture.Capturer((dims, masks), art) if args.bundle else capture.Capturer()
     labels = {}  # slug -> [label record per page size]
     collage_size = None
     for flight in (False,) if args.no_flight else (False, True):
@@ -255,15 +327,18 @@ def main():
     sprites = []
     for base in bases:
         for slug in (base,) if args.no_flight else (base, base + "-2"):
-            art = Image.open(os.path.join(capture.ART, slug + ".png")).convert("RGBA")
-            scale = args.art_px / max(art.size)
-            art = art.resize((max(1, round(art.width * scale)), max(1, round(art.height * scale))), Image.LANCZOS)
+            if slug not in art:
+                continue
+            picture = Image.open(art[slug]).convert("RGBA")
+            scale = args.art_px / max(picture.size)
+            picture = picture.resize((max(1, round(picture.width * scale)), max(1, round(picture.height * scale))),
+                                     Image.LANCZOS)
             mask = masks[slug]
             bits = base64.b64decode(mask["bits"])
             recs = [labels.get(slug, {}).get(size) for size in PAGE_SIZES]
             recs = [r for r in recs if r]
             body = struct.pack("<HHHHHB", dims[slug][0], dims[slug][1], mask["w"], mask["h"], len(bits), len(recs))
-            body += bits + b"".join(struct.pack("<I", len(r)) + r for r in recs) + image_record(art, args.quality)
+            body += bits + b"".join(struct.pack("<I", len(r)) + r for r in recs) + image_record(picture, args.quality)
             sprites.append((slug.encode(), body))
     unlabelled = [s.decode() for s, _ in sprites if s.decode() not in labels]
     if unlabelled:
@@ -290,6 +365,9 @@ def main():
         index += struct.pack("<40sI", slug, offset)
         parts.append(body)
         offset += len(body)
+    if offset > args.max_bytes:
+        raise SystemExit(f"the pack would be {offset / 1e6:.2f} MB and the frame holds {args.max_bytes / 1e6:.2f} MB: "
+                         "--no-flight about halves it, and a smaller --art-px trims it further")
     with open(args.out, "wb") as f:
         f.write(header + table + index + b"".join(parts))
     print(f"{args.out}: id {pack_id.hex()}, {len(sprites)} sprites, {offset / 1e6:.2f} MB "

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import urllib.parse
 
 from PIL import Image
 from playwright.sync_api import sync_playwright
@@ -50,7 +51,12 @@ def slugify(sci):
 
 
 class Capturer:
-    def __init__(self):
+    def __init__(self, tables=None, art=None):
+        """`tables` is (dims, masks) to lay out with in place of the frontend's
+        own, and `art` maps a slug to its PNG: for a pack that takes birds from
+        a downloaded bundle. Without them the page uses upstream's files."""
+        self._tables = tables and [json.dumps(t) for t in tables]
+        self._art = art
         self._pw = sync_playwright().start()
         self.browser = self._pw.chromium.launch(args=["--force-color-profile=srgb", "--disable-dev-shm-usage"])
         _httpd, port = shoot._serve_frontend(FRONTEND)
@@ -59,6 +65,17 @@ class Capturer:
     def close(self):
         self.browser.close()
         self._pw.stop()
+
+    def _cutout(self, route):
+        """cutout.php for a pack with its own art: the slug's file, or nothing."""
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(route.request.url).query)
+        slug = slugify((query.get("sci") or [""])[0])
+        if (query.get("pose") or ["1"])[0] == "2":
+            slug += "-2"
+        path = self._art.get(slug)
+        if path:
+            return route.fulfill(path=path)
+        return route.fulfill(status=404, content_type="text/plain", body="no illustration")
 
     def page(self, species, *, flight=False, names=True, title="Avian Visitors",
              subtitle="Heard Today", empty_text="no recent detections"):
@@ -72,7 +89,13 @@ class Capturer:
                                                         LOOK["pad"], LOOK["label_min_px"], None, misses))
         page.route("**/avian/frontend/fonts/Caveat.ttf*",
                    lambda route: route.fulfill(path=os.path.join(FRONTEND, "fonts", "Caveat.ttf")))
-        page.route("**/cutout.php*", shoot._make_cutout_handler(shoot.RAW_ILLUSTRATIONS, ART))
+        page.route("**/cutout.php*", self._cutout if self._art else
+                   shoot._make_cutout_handler(shoot.RAW_ILLUSTRATIONS, ART))
+        if self._tables:
+            # With no bundle endpoint the frontend falls back to these two files.
+            dims, masks = self._tables
+            page.route("**/dims.json*", lambda route: route.fulfill(content_type="application/json", body=dims))
+            page.route("**/masks.json*", lambda route: route.fulfill(content_type="application/json", body=masks))
         mat = LOOK["mat"]
         css = shoot.HIDE_CSS + shoot._frame_css(LOOK["headline_px"], LOOK["eyebrow_px"], False,
                                                 int(VH * mat * 0.92), int(VW * mat), int(VH * mat),
