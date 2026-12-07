@@ -251,9 +251,10 @@ sits just inside the back face, so the frame still hangs flat; a fingertip in
 its dish moves it.
 
 The bare panel is smaller than the recess (upstream's Inky sits on a board the
-size of it), so `backing-spacers.3mf` has five 0.6 mm strips that lie on the
-mat round the glass and hold it centred: a bar along the top, one down each
-side, and a block in each bottom corner, either side of the ribbon. The
+size of it), so `backing-spacers.3mf` has four 0.6 mm corner pieces that lie
+on the mat, one in each corner of the recess round the glass's corner, and hold
+it centred. They are one part: turn two over. The bottom two sit either side of
+the ribbon. The
 picture area is not centred on the glass, so with the mat layout the firmware
 draws 25 px lower to centre the picture in the mat's window.
 

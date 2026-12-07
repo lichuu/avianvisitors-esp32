@@ -48,7 +48,7 @@ FPC_TAIL = 30.5                      # the ribbon's connector end
 PANEL_UP = 0.0
 SPACER_T = 0.6                       # thinner than the glass, so the MDF still presses on the glass
 SPACER_GAP = 0.25                    # each side: spacer to glass, spacer to recess wall
-SPACER_CORNER = 25.0                 # the bottom spacers run this far in from each corner, clear of the ribbon
+SPACER_CORNER = 25.0                 # each corner spacer's legs run this far along the glass; the bottom ones clear the ribbon
 
 # --- the cover (outline and depths from upstream's BirdPicBacking) ---------------
 COVER_W, COVER_H, COVER_D = 231.0, 317.6, 10.0
@@ -337,24 +337,33 @@ for sx in (1, -1):
 
 step("appearance.assign", bodies=[B], color="#3b3f46")
 
-# Spacers: thin strips laid on the mat round the glass, filling the recess so
-# the glass stays centred. Modelled where they sit; printed flat.
-g, gx0, gx1 = SPACER_GAP, -PANEL_W / 2, PANEL_W / 2
+# Spacers: a thin L in each corner of the recess, laid on the mat round the
+# glass's corner. The recess's two walls and the glass's two edges hold each one
+# where it is, and four of them keep the glass centred. Modelled where they sit;
+# printed flat. A flat L turned over is its mirror image, so all four are one
+# part. The inside corner is drilled out so the glass's corner never bears on
+# plastic, and the outside corner is cut back for a recess corner that is not
+# quite square.
+g, gx, rx, ry = SPACER_GAP, PANEL_W / 2, REBATE_W / 2, REBATE_H / 2
 gy0, gy1 = PANEL_Y0, PANEL_Y0 + PANEL_H
-rx, ry = REBATE_W / 2, REBATE_H / 2
 z0, z1 = -FRONT_T - SPACER_T, -FRONT_T
-ribbon_x0 = gx0 + FPC_X
-assert gx0 + SPACER_CORNER < ribbon_x0 - 5 and gx1 - SPACER_CORNER > ribbon_x0 + FPC_W + 5, "bottom spacers would touch the ribbon"
-SPACERS = {
-    "Spacer top": (-rx + g, gy1 + g, rx - g, ry - g),
-    "Spacer left": (-rx + g, -100, gx0 - g, 100),
-    "Spacer right": (gx1 + g, -100, rx - g, 100),
-    "Spacer bottom left": (-rx + g, -ry + g, gx0 + SPACER_CORNER, gy0 - g),
-    "Spacer bottom right": (gx1 - SPACER_CORNER, -ry + g, rx - g, gy0 - g),
-}
-for name, (x0, y0, x1, y1) in SPACERS.items():
-    box(name, x0, y0, z0, x1, y1, z1, name, "new")
-step("appearance.assign", bodies=list(SPACERS), color="#3b3f46")
+ribbon_x0 = -gx + FPC_X
+assert -gx + SPACER_CORNER < ribbon_x0 - 5 and gx - SPACER_CORNER > ribbon_x0 + FPC_W + 5, "bottom spacers would touch the ribbon"
+SPACERS = []
+for sy, y_glass, y_wall in ((1, gy1, ry), (-1, gy0, -ry)):
+    for sx in (1, -1):
+        name = f"Spacer {'top' if sy > 0 else 'bottom'} {'right' if sx > 0 else 'left'}"
+        SPACERS.append(name)
+        xs = sorted((sx * (gx - SPACER_CORNER), sx * (rx - g)))         # the leg along the top or bottom edge
+        ys = sorted((y_glass + sy * g, y_wall - sy * g))
+        box(name, xs[0], ys[0], z0, xs[1], ys[1], z1, name, "new")
+        xs = sorted((sx * (gx + g), sx * (rx - g)))                     # the leg down the side
+        ys = sorted((y_glass - sy * SPACER_CORNER, y_wall - sy * g))
+        box(name + " side", xs[0], ys[0], z0, xs[1], ys[1], z1, name)
+        cylinder(name + " relief", sx * (gx + g), y_glass + sy * g, z0 - 1, z1 + 1, 1.6, name, "cut")
+        step("solid.chamfer", name=name + " corner", body=name, distance=1.5, tangent_chain=False,
+             edges=[[sx * (rx - g), y_wall - sy * g, (z0 + z1) / 2]])
+step("appearance.assign", bodies=SPACERS, color="#3b3f46")
 
 TEST = "--test" in sys.argv
 # --test=board: the floor under the driver board (posts and press-tabs);
@@ -383,7 +392,7 @@ else:
     step("file.export_3mf", path="backing-top.3mf", bodies=["Backing top"], quality="fine")
     step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
     step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
-    step("file.export_3mf", path="backing-spacers.3mf", bodies=list(SPACERS), quality="fine")
+    step("file.export_3mf", path="backing-spacers.3mf", bodies=SPACERS, quality="fine")
     step("file.export_3mf", path="backing-slider.3mf", bodies=[SLIDER], quality="fine")
 
 name = f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST else "backing"
