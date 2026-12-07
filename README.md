@@ -205,9 +205,16 @@ needs a USB flash to recover.
 [SolidCraft](https://github.com/tangency-labs/solidcraft): a cover for the A4
 FLYJOE oak frame upstream's backing fits. The frame's own MDF back and clips
 keep holding the panel stack; the lid has pegs for the driver board, a battery pocket, a seat for a USB-C panel
-socket, and press-tabs over the board's side-push buttons. Every dimension is
-a number at the top of the script; it writes `backing.sc`, two `.3mf` halves
-and `backing.step`. Print in PETG, back face down, no supports.
+socket, press-tabs over the board's side-push buttons, and a slider for its
+power switch. Every dimension is a number at the top of the script; it writes
+`backing.sc`, two `.3mf` halves and `backing.step`. Print in PETG, back face
+down, no supports.
+
+`backing-slider.3mf` is the power switch's slider. Print it standing on its
+flat end (the face with the open fork). Drop it into its slot from inside, set
+to match the switch (ON is towards the board's far end), before the board goes
+on its posts; the switch's lever then sits in its fork, and a fingernail in the
+groove on the back moves it.
 
 The bare panel is smaller than the recess (upstream's Inky sits on a board the
 size of it), so `backing-spacers.3mf` has five 0.6 mm strips that lie on the

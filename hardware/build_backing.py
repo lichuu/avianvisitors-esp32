@@ -2,8 +2,8 @@
 """Build the printed back cover for the frame with SolidCraft.
 
   hardware/build_backing.py        # writes backing.sc, backing-*.3mf, backing.step
-  hardware/build_backing.py --test=board|usb   # backing-test-board/usb.3mf: the board
-                                   # area or the USB corner, for a fit print
+  hardware/build_backing.py --test=board|switch|usb   # backing-test-*.3mf: the board
+                                   # area, its switch end, or the USB corner, for a fit print
   hardware/build_backing.py --test # writes backing-test-corner.3mf: one corner, to
                                    # try the fit and a press-tab cheaply
 
@@ -86,6 +86,11 @@ TALLEST_PART = 5.9                   # off the board's parts side
 # off the parts side (hard to measure), further than any part.
 PLUG_REACH = 6.9
 PEG_D = 2.2
+# The power switch (SW1 in Seeed's board file: an MK-22D18 side-toggle, body 3.2
+# tall) has a lever 1.5 mm wide standing 1.78 mm past the button edge, sliding
+# along it; ON is towards the board's far end.
+SWITCH_LEVER_W, SWITCH_LEVER_OUT = 1.5, 1.78
+SWITCH_TRAVEL = 3.0                  # the slot allows this much; the switch's own stops end the travel
 
 # --- the battery (7565121 pouch cell) and the USB-C panel socket --------------------
 BATT_L, BATT_W, BATT_T = 123.0, 65.0, 7.5
@@ -212,6 +217,33 @@ for along in (BOARD_KEY1, BOARD_RESET):
     for x0, x1, y0, y1 in ((xc - 5, xc - 4, tip - 1, yh), (xc + 4, xc + 5, tip - 1, yh), (xc - 5, xc + 5, tip - 1, tip)):
         box("Press-tab slot", x0, y0, Z_COVER_BACK - 1, x1, y1, Z_FLOOR + 1, B, "cut")
 
+# Power switch slider, a separate print. A fork on its inner end holds the
+# lever's tip; its stem runs through a slot in the back and ends just inside the
+# back face, grooved for a fingernail; its plate rests on the floor either side
+# of the slot. It drops in from inside, set to match the switch, before the board
+# goes on. Printed on its board-side face it rises straight from the bed, apart
+# from the stem's 45-degree underside and a 1.9 mm bridge over the fork.
+SLIDER = "Switch slider"
+sx = BOARD_X1 - BOARD_SWITCH                  # the lever, halfway through its travel
+board_top = Z_FLOOR + BOARD_STANDOFF + BOARD_T
+s_y0 = BOARD_Y1 + 0.3                         # the slider's board-side face
+gap_hw = SWITCH_LEVER_W / 2 + 0.2
+fork_hw = gap_hw + 1.4                        # two 1.4 mm tines either side of the lever
+stem_hw, stem_y0, stem_y1 = 2.0, s_y0 + 3.7, s_y0 + 9.7
+box("Switch slider plate", sx - fork_hw, s_y0, Z_FLOOR, sx + fork_hw, stem_y1 + 1.9, Z_FLOOR + 1.2, SLIDER, "new")
+box("Switch slider fork", sx - fork_hw, s_y0, Z_FLOOR + 0.6, sx + fork_hw, s_y0 + 3.2, board_top + 3.0, SLIDER)
+# Open at the top and towards the board, so the lever drops in as the board goes on.
+box("Switch slider fork gap", sx - gap_hw, s_y0 - 1, board_top + 0.2,
+    sx + gap_hw, BOARD_Y1 + SWITCH_LEVER_OUT + 0.5, board_top + 4, SLIDER, "cut")
+box("Switch slider stem", sx - stem_hw, stem_y0, Z_COVER_BACK + 0.3, sx + stem_hw, stem_y1, Z_FLOOR + 0.01, SLIDER)
+step("solid.chamfer", name="Switch slider stem underside", body=SLIDER, distance=Z_FLOOR - Z_COVER_BACK - 0.4,
+     tangent_chain=False, edges=[[sx, stem_y0, Z_COVER_BACK + 0.3]])
+box("Switch slider groove", sx - 0.5, stem_y0 - 1, Z_COVER_BACK, sx + 0.5, stem_y1 + 1, Z_COVER_BACK + 1.1, SLIDER, "cut")
+step("appearance.assign", bodies=[SLIDER], color="#3b3f46")
+slot_hw = stem_hw + 0.2 + SWITCH_TRAVEL / 2
+box("Switch slot", sx - slot_hw, stem_y0 - 0.2, Z_COVER_BACK - 1, sx + slot_hw, stem_y1 + 0.2, Z_FLOOR + 1, B, "cut")
+assert sx + slot_hw + 1 <= BOARD_X1 - BOARD_RESET - 5, "switch slot runs into the reset press-tab"
+
 # Battery: low walls on four sides, open at the corners for the leads. Nothing presses on the cell.
 wall_top = Z_FLOOR + 6
 cx, cy = BATT_X0 + BATT_L / 2, BATT_Y0 + BATT_W / 2
@@ -270,11 +302,16 @@ step("appearance.assign", bodies=list(SPACERS), color="#3b3f46")
 
 TEST = "--test" in sys.argv
 # --test=board: the floor under the driver board (posts and press-tabs);
-# --test=usb: the bottom edge round the USB-C socket.
+# --test=switch: the board's switch end (two posts, the reset tab, the switch
+# slot) and the slider; --test=usb: the bottom edge round the USB-C socket.
 TEST_PART = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--test=")), None)
 if TEST_PART == "board":
     box("Board test", BOARD_X0 - 6, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 + 6, BOARD_Y1 + 26.5, 1, B, "intersect")
     step("file.export_3mf", path="backing-test-board.3mf", bodies=[B], quality="fine")
+elif TEST_PART == "switch":
+    box("Switch test", BOARD_X0 - 6, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 - BOARD_RESET + 7, BOARD_Y1 + 26.5, 1, B, "intersect")
+    step("file.export_3mf", path="backing-test-switch.3mf", bodies=[B], quality="fine")
+    step("file.export_3mf", path="backing-slider.3mf", bodies=[SLIDER], quality="fine")
 elif TEST_PART == "usb":
     box("USB test", USB_X - 20, -COVER_H / 2 - 1, Z_COVER_BACK - 1, USB_X + 20, USB_Y0 + USB_LEN + 6, 1, B, "intersect")
     step("file.export_3mf", path="backing-test-usb.3mf", bodies=[B], quality="fine")
@@ -291,6 +328,7 @@ else:
     step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
     step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
     step("file.export_3mf", path="backing-spacers.3mf", bodies=list(SPACERS), quality="fine")
+    step("file.export_3mf", path="backing-slider.3mf", bodies=[SLIDER], quality="fine")
 
 name = f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST else "backing"
 script = os.path.join(HERE, name + ".script.json")
