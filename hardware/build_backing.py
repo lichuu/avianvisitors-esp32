@@ -221,30 +221,84 @@ for along in (BOARD_KEY1, BOARD_RESET):
     for x0, x1, y0, y1 in ((xc - 5, xc - 4, tip - 1, yh), (xc + 4, xc + 5, tip - 1, yh), (xc - 5, xc + 5, tip - 1, tip)):
         box("Press-tab slot", x0, y0, Z_COVER_BACK - 1, x1, y1, Z_FLOOR + 1, B, "cut")
 
-# Power switch slider, a separate print. A fork on its inner end holds the
-# lever's tip; its stem runs through a slot in the back and ends just inside the
-# back face, grooved for a fingernail; its plate rests on the floor either side
-# of the slot. It drops in from inside, set to match the switch, before the board
-# goes on. One width throughout, so it prints lying on its side with no supports
-# (the fork's gap and the groove are short bridges).
+# Power switch slider, a separate print. Its knob fills a window in the back,
+# 0.2 mm inside the back face (the frame hangs flat on the wall), dished for a
+# fingertip. Two tabs each side of the knob sit under a 45-degree lip inside
+# the window, so pushing the knob cannot lift the slider off the lever. The fork
+# on top catches the lever as the board goes on; its lead-in steers the slider
+# onto it. To fit it, lower it into the window's far end from inside, where
+# notches in the lip let the tabs through, and slide it towards the reset tab;
+# once the board is on, the lever keeps it away from the notches. It prints
+# standing on the knob's far end, with a 45-degree ramp under the fork.
 SLIDER = "Switch slider"
 sx = BOARD_X1 - BOARD_SWITCH                  # the lever, halfway through its travel
 board_top = Z_FLOOR + BOARD_STANDOFF + BOARD_T
-s_y0 = BOARD_Y1 + 0.3                         # the slider's board-side face
-gap_hw = SWITCH_LEVER_W / 2 + 0.2
-hw = 2.0                                      # half width of every part of it: 1.05 mm tines
-stem_y0, stem_y1 = s_y0 + 3.7, s_y0 + 9.7
-box("Switch slider plate", sx - hw, s_y0, Z_FLOOR, sx + hw, stem_y1 + 1.9, Z_FLOOR + 1.2, SLIDER, "new")
-box("Switch slider fork", sx - hw, s_y0, Z_FLOOR + 0.6, sx + hw, s_y0 + 3.2, board_top + 3.0, SLIDER)
+T2 = SWITCH_TRAVEL / 2
+C = 0.2                                       # running clearance
+gap_hw = SWITCH_LEVER_W / 2 + C
+KNOB_L, KNOB_HW = 12.0, 3.0                   # along the travel; half its width between the tabs
+TAB, TAB_L = 0.8, 2.5                         # how far each tab stands out, and its length
+LIP = 0.8                                     # the lip's overhang, and its height
+INSERT = 3.2                                  # how far past ON the slider goes in through the notches
+CARRIAGE_T = 2.3                              # the slider's plate on the floor
+reset_slot = BOARD_X1 - BOARD_RESET - 5
+k_x1 = reset_slot - 1 - C - T2                # the knob's end towards the reset tab, mid-travel
+k_x0 = k_x1 - KNOB_L
+s_x1 = k_x1 + C                               # the fork's end towards the reset tab
+post_edge = BOARD_Y1 - BOARD_HOLES[0][0] + 3  # the corner post reaches this far past the board's edge
+yc = BOARD_Y1 + 2.2 + KNOB_HW + TAB + C       # the window's centre line
+lip_z0, lip_z1 = Z_FLOOR - 2 * LIP, Z_FLOOR - LIP
+
+box("Switch slider plate", k_x0, post_edge + 0.4, Z_FLOOR, s_x1, yc + KNOB_HW + C + 2.5,
+    Z_FLOOR + CARRIAGE_T, SLIDER, "new")
+fork_top = board_top + 3.0
+fork_h = fork_top - (Z_FLOOR + CARRIAGE_T)
+fork_x0 = sx - gap_hw - 2.0
+fork_y0, fork_y1 = BOARD_Y1 + 0.3, BOARD_Y1 + SWITCH_LEVER_OUT + 0.5 + 2.0
+box("Switch slider fork", fork_x0 - fork_h, fork_y0, Z_FLOOR + CARRIAGE_T, s_x1, fork_y1, fork_top, SLIDER)
+step("solid.chamfer", name="Switch slider fork ramp", body=SLIDER, distance=fork_h - 0.01, tangent_chain=False,
+     edges=[[fork_x0 - fork_h, (fork_y0 + fork_y1) / 2, fork_top]])
 # Open at the top and towards the board, so the lever drops in as the board goes on.
-box("Switch slider fork gap", sx - gap_hw, s_y0 - 1, board_top + 0.2,
-    sx + gap_hw, BOARD_Y1 + SWITCH_LEVER_OUT + 0.5, board_top + 4, SLIDER, "cut")
-box("Switch slider stem", sx - hw, stem_y0, Z_COVER_BACK + 0.3, sx + hw, stem_y1, Z_FLOOR + 0.01, SLIDER)
-box("Switch slider groove", sx - 0.5, stem_y0 - 1, Z_COVER_BACK, sx + 0.5, stem_y1 + 1, Z_COVER_BACK + 1.1, SLIDER, "cut")
+box("Switch slider fork gap", sx - gap_hw, BOARD_Y1 - 1, board_top + 0.2,
+    sx + gap_hw, BOARD_Y1 + SWITCH_LEVER_OUT + 0.5, fork_top + 1, SLIDER, "cut")
+step("solid.chamfer", name="Switch slider lead-in", body=SLIDER, distance=0.8, tangent_chain=False,
+     edges=[[x, BOARD_Y1 + 1.3, fork_top] for x in (sx - gap_hw, sx + gap_hw)])
+box("Switch slider knob", k_x0, yc - KNOB_HW, Z_COVER_BACK + 0.2, k_x1, yc + KNOB_HW, Z_FLOOR + 0.01, SLIDER)
+tabs = ((k_x0, k_x0 + TAB_L), (k_x1 - TAB_L, k_x1))
+for tx0, tx1 in tabs:
+    for side in (-1, 1):
+        y_in, y_out = yc + side * (KNOB_HW - 0.01), yc + side * (KNOB_HW + TAB)
+        box("Switch slider tab", tx0, min(y_in, y_out), Z_COVER_BACK + 0.2, tx1, max(y_in, y_out), Z_FLOOR - 1.0, SLIDER)
+        step("solid.chamfer", name="Switch slider tab bevel", body=SLIDER, distance=0.75, tangent_chain=False,
+             edges=[[(tx0 + tx1) / 2, y_out, Z_FLOOR - 1.0]])
+# A shallow dish across the knob's face for a fingertip.
+DISH_DEPTH, DISH_CHORD = 1.0, KNOB_L - 1.0
+dish_r = ((DISH_CHORD / 2) ** 2 + DISH_DEPTH ** 2) / (2 * DISH_DEPTH)
+step("solid.cylinder", name="Switch slider dish", radius=dish_r, height=20, axis="Y", operation="cut", targets=[SLIDER],
+     base=[(k_x0 + k_x1) / 2, yc - 10, Z_COVER_BACK + 0.2 + DISH_DEPTH - dish_r])
 step("appearance.assign", bodies=[SLIDER], color="#3b3f46")
-slot_hw = hw + 0.2 + SWITCH_TRAVEL / 2
-box("Switch slot", sx - slot_hw, stem_y0 - 0.2, Z_COVER_BACK - 1, sx + slot_hw, stem_y1 + 0.2, Z_FLOOR + 1, B, "cut")
-assert sx + slot_hw + 1 <= BOARD_X1 - BOARD_RESET - 5, "switch slot runs into the reset press-tab"
+
+# The window: wide below the lip, narrow through it, with a 45-degree slope
+# between (it prints face down, so the slope needs no support).
+win_x0, win_x1 = k_x0 - T2 - INSERT - C, k_x1 + T2 + C
+w_hw, n_hw = KNOB_HW + TAB + C, KNOB_HW + C
+box("Switch window", win_x0, yc - w_hw, Z_COVER_BACK - 1, win_x1, yc + w_hw, lip_z1, B, "cut")
+box("Switch window neck", win_x0, yc - n_hw, lip_z1 - 0.01, win_x1, yc + n_hw, Z_FLOOR + 1, B, "cut")
+for side in (-1, 1):
+    y_in, y_out = yc + side * n_hw, yc + side * (w_hw + 1)
+    box("Switch lip", win_x0, min(y_in, y_out), lip_z0, win_x1, max(y_in, y_out), lip_z1 + 0.5, "Switch lip", "new")
+    step("solid.chamfer", name="Switch lip slope", body="Switch lip", distance=LIP, tangent_chain=False,
+         edges=[[(win_x0 + win_x1) / 2, y_in, lip_z0]])
+    step("solid.combine", name="Switch lip join", target=B, tools=["Switch lip"], operation="join")
+# Notches where the tabs pass the lip, at the slider's way-in position.
+for tx0, tx1 in tabs:
+    box("Switch window notch", tx0 - T2 - INSERT - C, yc - w_hw, Z_COVER_BACK - 1,
+        tx1 - T2 - INSERT + C, yc + w_hw, Z_FLOOR + 1, B, "cut")
+# Every way the slider sits on the switch, the tabs stay 0.3 mm or more under the lip.
+assert INSERT >= TAB_L + C + 0.3, "at ON the tabs nearest the notches would slip out"
+assert (k_x1 - TAB_L) - T2 - INSERT - C >= k_x0 + TAB_L + T2 + 0.3, "at OFF the near tabs would reach the far notches"
+assert yc - w_hw - post_edge >= 1.5, "the window runs into the corner post"
+assert CARRIAGE_T - BOARD_STANDOFF >= 0.25, "the fork would hit the corner post as it slides in"
 
 # Battery: low walls on four sides, open at the corners for the leads. Nothing presses on the cell.
 wall_top = Z_FLOOR + 6
@@ -305,7 +359,7 @@ step("appearance.assign", bodies=list(SPACERS), color="#3b3f46")
 TEST = "--test" in sys.argv
 # --test=board: the floor under the driver board (posts and press-tabs);
 # --test=switch: the board's switch end (two posts, the reset tab, the switch
-# slot) and the slider; --test=usb: the bottom edge round the USB-C socket.
+# window) and the slider; --test=usb: the bottom edge round the USB-C socket.
 TEST_PART = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--test=")), None)
 if TEST_PART == "board":
     box("Board test", BOARD_X0 - 6, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 + 6, BOARD_Y1 + 26.5, 1, B, "intersect")

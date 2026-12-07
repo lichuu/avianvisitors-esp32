@@ -211,11 +211,16 @@ power switch. Every dimension is a number at the top of the script; it writes
 `backing.sc`, two `.3mf` halves and `backing.step`. Print in PETG, back face
 down, no supports.
 
-`backing-slider.3mf` is the power switch's slider. Print it lying on its
-side. Drop it into its slot from inside, set
-to match the switch (ON is towards the board's far end), before the board goes
-on its posts; the switch's lever then sits in its fork, and a fingernail in the
-groove on the back moves it.
+`backing-slider.3mf` is the power switch's slider. Print it standing on the
+knob's far end (the end away from the fork), no supports. From inside, lower
+its knob into the far end of its window, where the tabs pass notches in the
+lip, and slide it towards the reset tab. Set the board's switch to OFF (towards
+the reset button), push the slider all the way towards the reset tab, and lay
+the board on its posts: the lever drops into the fork, whose lead-in steers the
+slider onto it. From then on the slider is held in its window: the lip stops it
+lifting off the lever, and the lever keeps it away from the notches. The knob
+sits just inside the back face, so the frame still hangs flat; a fingertip in
+its dish moves it.
 
 The bare panel is smaller than the recess (upstream's Inky sits on a board the
 size of it), so `backing-spacers.3mf` has five 0.6 mm strips that lie on the
