@@ -22,6 +22,7 @@ the plexiglass rests on, and the back of the frame is towards -Z. All mm.
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -69,7 +70,7 @@ WALL = 3.0                           # back wall
 CORNER_R, CHAMFER = 12.0, 2.0
 SEAM_Y = 32.0                        # where the two printed halves meet
 # Four countersunk wood screws hold the cover on, two through each printed half,
-# in the rim along the top and bottom edges. The cover hangs the frame from its
+# in the rim along the top and bottom edges; keys join the halves at the seam. The cover hangs the frame from its
 # keyhole, so they carry its weight; snap latches into the recess's groove could
 # not (only 1.75 mm of the groove is clear of the MDF, which leaves a barb about
 # 0.5 mm of grip, and on the long sides the weight slides them along it). Along
@@ -94,10 +95,15 @@ PLUNGER_UP = 2.2                     # plunger centre off the board's parts side
 TAB_T = 1.2                          # thickness of a press-tab's flexing tongue
 BOARD_STANDOFF = 2.0                 # clears the solder joints on the board's back
 TALLEST_PART = 5.9                   # off the board's parts side
-# The XIAO's USB-C port faces the button edge (photo), so the bent plug sits just
-# off the board between it and the battery. It is 8 thick and reaches about 6.9
-# off the parts side (hard to measure), further than any part.
+# The XIAO's USB-C port faces the button edge (photo), 14.4 mm from the board's
+# USB end, so the bent plug sits just off that edge with its cable leaving past
+# the board's end. It is 8 thick and reaches about 6.9 off the parts side (hard
+# to measure), further than any part. Its body and strain relief end about
+# 22 mm past the port (scaled off a photo).
 PLUG_REACH = 6.9
+PLUG_PORT_AT, PLUG_BODY = 14.4, 22.0
+# The battery socket (J3) is at the board's USB end, opening off that end.
+BOARD_BATT_ACROSS = 28.26            # from the button edge
 # The board's 2.5 mm holes take the M2 machine screws it comes with; they cut
 # their own thread in the posts. 5 mm long or shorter.
 BOARD_SCREW_PILOT = 1.7
@@ -116,6 +122,7 @@ SWITCH_TRAVEL = 2.0
 
 # --- the battery (7565121 pouch cell) and the USB-C panel socket --------------------
 BATT_L, BATT_W, BATT_T = 123.0, 65.0, 7.5
+BATT_LEAD = 38.0                     # its lead, plug included: an inch and a half
 # A panel-mount extension: a 25 x 8 mm flange with two threaded M3 inserts, the
 # socket in its face, and the body and cable going straight back (34.5 mm in
 # all). Its other end is a side-bend plug for the board. From the listing's drawing.
@@ -125,7 +132,10 @@ USB_LEN = 34.5                       # flange face to the end of the strain reli
 USB_FLANGE_T = 6.5                   # flange thickness
 USB_BODY_W = 12.5                    # the body behind the flange; 8 tall, flush with the flange
 USB_PANEL = 1.6                      # wall left in front of the flange; a pull on the cable meets it
-USB_X = 85.0                         # along the bottom edge, clear of the panel's ribbon
+# Along the bottom edge, clear of the panel's ribbon, in the corner by the
+# board's switch end: the cable (about 240 mm) runs up past that end, across
+# above the press-tabs and back down into the plug, away from the battery.
+USB_X = -85.0
 
 # --- derived ---------------------------------------------------------------------
 Z_FRAME_BACK = -REBATE_D
@@ -139,7 +149,18 @@ BOARD_X1 = TAIL_X + BOARD_SOCKET_AT          # the USB end, pointing towards +X
 BOARD_X0 = BOARD_X1 - BOARD_L
 BOARD_Y0 = PANEL_Y0 + 21.4                   # where the folded ribbon reaches, with slack
 BOARD_Y1 = BOARD_Y0 + BOARD_W                # the edge with the buttons
-BATT_X0, BATT_Y0 = -BATT_L / 2, BOARD_Y1 + 29.9
+# The battery stands upright beside the board's USB end, lead end down, so its
+# short lead reaches the board's socket; the lead comes out at the corner
+# nearer the board (turn the cell over if it does not). The side rib is its
+# far wall.
+BATT_X0 = PANEL_W / 2 - RIB_IN - RIB_T - 0.5 - BATT_W
+BATT_Y0 = BOARD_Y1 - BOARD_BATT_ACROSS - 4
+BATT_X1, BATT_Y1 = BATT_X0 + BATT_W, BATT_Y0 + BATT_L
+assert BATT_Y1 + 2.1 <= SEAM_Y - 8, "the battery reaches the seam"
+# The lead: from 8 mm along the battery's bottom edge (photo) to the plug's back, 6 mm off the board's end.
+assert math.hypot(BATT_X0 + 8 - (BOARD_X1 + 6), 4) + 6 <= BATT_LEAD - 3, "the battery's lead would not reach"
+# The plug and the cable's turn (radius 14) need the floor between the board and the battery.
+assert BATT_X0 - 2.1 >= BOARD_X1 - PLUG_PORT_AT + PLUG_BODY + 14, "no room for the USB cable to turn"
 # The parts and the plug must clear the sheet on the glass.
 assert Z_FLOOR + BOARD_STANDOFF + BOARD_T + max(TALLEST_PART, PLUG_REACH) + 0.5 <= Z_SHEET_BACK, "board parts hit the sheet"
 # A screw's thread must stay out of the groove and inside the wood's edge.
@@ -187,7 +208,7 @@ reference("Picture area", -AA_W / 2, PANEL_Y0 + PANEL_H - AA_TOP - AA_H, -FRONT_
           AA_W / 2, PANEL_Y0 + PANEL_H - AA_TOP, -FRONT_T, "#ecebdf")
 reference("Driver board", BOARD_X0, BOARD_Y0, Z_FLOOR + BOARD_STANDOFF,
           BOARD_X1, BOARD_Y1, Z_FLOOR + BOARD_STANDOFF + BOARD_T, "#1f5d3a")
-reference("Battery", BATT_X0, BATT_Y0, Z_FLOOR, BATT_X0 + BATT_L, BATT_Y0 + BATT_W, Z_FLOOR + BATT_T, "#b9bcc2")
+reference("Battery", BATT_X0, BATT_Y0, Z_FLOOR, BATT_X1, BATT_Y1, Z_FLOOR + BATT_T, "#b9bcc2")
 USB_Z0 = Z_COVER_BACK + 1.6                  # underside of the socket; 0.4 mm short of the wood on top
 USB_Y0 = -COVER_H / 2 + USB_PANEL            # the flange's face
 reference("USB socket", USB_X - USB_FLANGE_W / 2, USB_Y0, USB_Z0,
@@ -207,9 +228,9 @@ box("Cavity", -REBATE_W / 2 + 2, -REBATE_H / 2 + 2, Z_FLOOR, REBATE_W / 2 - 2, R
 # Ribs stand on the floor and reach into the recess, down to the sheet on the
 # glass: screwing the cover to the frame is what holds the plexiglass, mat and
 # panel in. They run just inside the glass's edge, down both sides and across
-# the top, and across the bottom corner beside the board; the ribbon folds up
-# through the middle of the bottom edge and the USB socket's body lies in the
-# other corner, so those stay clear. Nominally the ribs just touch the sheet.
+# the top, and across the bottom corner beside the board, where the USB
+# socket's channel cuts through it; the ribbon folds up through the middle of
+# the bottom edge, so that stays clear. Nominally the ribs just touch the sheet.
 # A frame whose mat and plexiglass are thinner leaves the stack a little loose:
 # a strip of tape along the ribs takes that up.
 rib_x = PANEL_W / 2 - RIB_IN
@@ -220,7 +241,7 @@ for side in (1, -1):
 box("Top rib", -rib_x, rib_y1 - RIB_T, Z_FLOOR, rib_x, rib_y1, Z_SHEET_BACK, B)
 box("Bottom rib", -rib_x, rib_y0, Z_FLOOR, BOARD_X0 + 0.0, rib_y0 + RIB_T, Z_SHEET_BACK, B)
 assert BOARD_Y0 - (rib_y0 + RIB_T) >= 5, "the bottom rib is too near the board"
-assert rib_x - RIB_T >= USB_X + USB_BODY_W / 2 + 0.5 + 1, "a side rib would cut into the USB socket's channel"
+assert rib_x - RIB_T >= abs(USB_X) + USB_BODY_W / 2 + 0.5 + 1, "a side rib would cut into the USB socket's channel"
 assert rib_y0 >= USB_Y0 + USB_FLANGE_T + 0.4 + 1, "a side rib would cut into the USB socket's pocket"
 
 # The sheet: the size of the recess less a little, so it cannot slide off the
@@ -417,13 +438,14 @@ step("solid.combine", name="Labels as one", target=LABELS, tools=[f"{LABELS} ({n
 step("solid.combine", name="Label hollows", target=B, tools=[LABELS], operation="cut", keep_tools=True)
 step("appearance.assign", bodies=[LABELS], color="#f2f2f2")
 
-# Battery: low walls on four sides, open at the corners for the leads. Nothing presses on the cell.
+# Battery: low walls on three sides and the side rib on the fourth. The bottom
+# wall stops short of the corner the lead leaves by, and the side wall is in
+# two lengths, clear of where the USB cable turns. Nothing presses on the cell.
 wall_top = Z_FLOOR + 6
-cx, cy = BATT_X0 + BATT_L / 2, BATT_Y0 + BATT_W / 2
-box("Battery wall", BATT_X0 - 2.1, cy - 17, Z_FLOOR, BATT_X0 - 0.5, cy + 17, wall_top, B)
-box("Battery wall", BATT_X0 + BATT_L + 0.5, cy - 17, Z_FLOOR, BATT_X0 + BATT_L + 2.1, cy + 17, wall_top, B)
-box("Battery wall", cx - 30, BATT_Y0 - 2.1, Z_FLOOR, cx + 30, BATT_Y0 - 0.5, wall_top, B)
-box("Battery wall", cx - 30, BATT_Y0 + BATT_W + 0.5, Z_FLOOR, cx + 30, BATT_Y0 + BATT_W + 2.1, wall_top, B)
+box("Battery wall", BATT_X0 + 28, BATT_Y0 - 2.1, Z_FLOOR, BATT_X1 - 3, BATT_Y0 - 0.5, wall_top, B)
+box("Battery wall", BATT_X0 + 5, BATT_Y1 + 0.5, Z_FLOOR, BATT_X1 - 3, BATT_Y1 + 2.1, wall_top, B)
+box("Battery wall", BATT_X0 - 2.1, BATT_Y0 + 4, Z_FLOOR, BATT_X0 - 0.5, BOARD_Y1 - 2, wall_top, B)
+box("Battery wall", BATT_X0 - 2.1, BATT_Y1 - 50, Z_FLOOR, BATT_X0 - 0.5, BATT_Y1 - 8, wall_top, B)
 
 # USB-C socket in the bottom edge, so the frame charges without leaving the wall.
 # The flange sits in a pocket behind a thin wall, with a shoulder behind it where
@@ -518,6 +540,22 @@ else:
     step("solid.split_body", name="Split for the print bed", body=B, plane={"origin": [0, SEAM_Y, 0], "normal": [0, 1, 0]})
     step("body.rename", body=B, name="Backing top")
     step("body.rename", body=B + " (1)", name="Backing bottom")
+    # Keys lock the halves together at the seam: a round-headed tongue on the
+    # top half drops into a socket in the bottom half, one through each side rim
+    # and two in the back wall. Each half is screwed to the frame at its far end
+    # only, and the ribs are what hold the display in, so without the keys the
+    # ends that meet could spring back; keyed, the cover is one piece screwed
+    # at both ends. Press the halves together on a table before the cover goes
+    # on. The wood down the sides is too narrow, and grooved, to take screws.
+    rim_x = REBATE_W / 2 - 2 + 4.2            # 1.8 mm of rim left inside the socket, more outside
+    KEY_GAP = 0.2
+    keys = [(sx * rim_x, 2.2, 4.4, Z_FRAME_BACK) for sx in (1, -1)] + [(sx * 45.0, 4.0, 8.0, Z_FLOOR) for sx in (1, -1)]
+    for x, neck, head, z1 in keys:
+        y_head = SEAM_Y - head / 2 - 1.5
+        for body, gap, op in (("Backing bottom", KEY_GAP, "cut"), ("Backing top", 0.0, "join")):
+            za, zb = (Z_COVER_BACK - 1, z1 + 1) if op == "cut" else (Z_COVER_BACK, z1)
+            box("Seam key neck", x - neck / 2 - gap, y_head, za, x + neck / 2 + gap, SEAM_Y + 0.5, zb, body, op)
+            cylinder("Seam key head", x, y_head, za, zb, head + 2 * gap, body, op)
     step("solid.split_body", name="Split the sheet", body=SHEET, plane={"origin": [0, SEAM_Y, 0], "normal": [0, 1, 0]})
     step("body.rename", body=SHEET, name="Sheet top")
     step("body.rename", body=SHEET + " (1)", name="Sheet bottom")

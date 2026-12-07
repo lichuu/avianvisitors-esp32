@@ -260,7 +260,12 @@ board screws to (with
 the M2 screws it comes with), a battery pocket, a seat for a USB-C panel
 socket, and press-tabs over the board's side-push buttons. Every dimension is
 a number at the top of the script; it writes `backing.sc`, two `.3mf` halves and
-`backing.step`. Print in PETG, back face down, no supports.
+`backing.step`. Print in PETG, back face down, no supports. The halves key
+together at the seam: press them together on a table before the lid goes on.
+The battery stands beside the board with its lead end towards the board's
+battery socket (the lead is short), and the USB cable runs from the socket up
+past the board's switch end, across above the press-tabs and back down into
+the plug.
 
 The cover comes two ways. The plain one is closed over the board's power
 switch: set the switch to ON (away from the reset button) before the board goes
