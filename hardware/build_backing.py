@@ -50,7 +50,12 @@ FPC_TAIL = 30.5                      # the ribbon's connector end
 # it is centred in the mat's window (collage.h, behindA5Mat).
 PANEL_UP = 0.0
 SPACER_T = 0.6                       # thinner than the glass, so the MDF still presses on the glass
-SPACER_GAP = 0.25                    # each side: spacer to glass, spacer to recess wall
+SPACER_GAP = 0.15                    # a side leg's clearance to the glass, and to the recess wall
+# The slack round the glass, measured in the frame with the glass pushed into
+# one corner. Up and down it is 13.5 mm at one side and 14.25 at the other (the
+# recess is not square). Across it is about 3 mm (gauged, not measured), less
+# than REBATE_W says.
+SLACK_DOWN, SLACK_DOWN_MAX, SLACK_ACROSS = 13.5, 14.25, 3.05
 SPACER_CORNER = 25.0                 # each corner spacer's legs run this far along the glass; the bottom ones clear the ribbon
 
 # --- the cover (outline and depths from upstream's BirdPicBacking) ---------------
@@ -418,31 +423,38 @@ for sx in (1, -1):
 step("appearance.assign", bodies=[B], color="#3b3f46")
 
 # Spacers: a thin L in each corner of the recess, laid on the mat round the
-# glass's corner. The recess's two walls and the glass's two edges hold each one
-# where it is, and four of them keep the glass centred. Modelled where they sit;
-# printed flat. A flat L turned over is its mirror image, so all four are one
-# part. The inside corner is drilled out so the glass's corner never bears on
-# plastic, and the outside corner is cut back for a recess corner that is not
-# quite square.
-g, gx, rx, ry = SPACER_GAP, PANEL_W / 2, REBATE_W / 2, REBATE_H / 2
+# glass's corner, printed flat. The glass stands on the bottom two, which set
+# its height: half the up-and-down slack, less a little so the top two always
+# go in. The top two fit the side with the least slack, and leave up to a
+# millimetre over the glass at the other; the MDF back clamps the glass once it
+# is closed, so they only have to place it. Each has a narrow leg down the
+# side, which centres the glass across. A flat L turned over is its mirror
+# image, so the bottom two are one part and the top two another. The inside
+# corner is drilled out so the glass's corner never bears on plastic, and the
+# outside corner is cut back for a recess corner that is not quite square.
+g, gx = SPACER_GAP, PANEL_W / 2
 gy0, gy1 = PANEL_Y0, PANEL_Y0 + PANEL_H
 z0, z1 = -FRONT_T - SPACER_T, -FRONT_T
 ribbon_x0 = -gx + FPC_X
 assert -gx + SPACER_CORNER < ribbon_x0 - 5 and gx - SPACER_CORNER > ribbon_x0 + FPC_W + 5, "bottom spacers would touch the ribbon"
+wall_x = gx + SLACK_ACROSS / 2                   # the recess's side walls, with the glass centred
+bottom_h = (SLACK_DOWN + SLACK_DOWN_MAX) / 4 - 0.15
+top_h = SLACK_DOWN - bottom_h - 0.3
+assert wall_x - gx - 2 * g >= 1.0, "the side legs are too narrow to print"
 SPACERS = []
-for sy, y_glass, y_wall in ((1, gy1, ry), (-1, gy0, -ry)):
-    for sx in (1, -1):
-        name = f"Spacer {'top' if sy > 0 else 'bottom'} {'right' if sx > 0 else 'left'}"
+for sy, y_glass, height in ((1, gy1 + 0.15, top_h), (-1, gy0, bottom_h)):
+    for side in (1, -1):
+        name = f"Spacer {'top' if sy > 0 else 'bottom'} {'right' if side > 0 else 'left'}"
         SPACERS.append(name)
-        xs = sorted((sx * (gx - SPACER_CORNER), sx * (rx - g)))         # the leg along the top or bottom edge
-        ys = sorted((y_glass + sy * g, y_wall - sy * g))
+        xs = sorted((side * (gx - SPACER_CORNER), side * (wall_x - g)))   # the block over or under the glass
+        ys = sorted((y_glass, y_glass + sy * height))
         box(name, xs[0], ys[0], z0, xs[1], ys[1], z1, name, "new")
-        xs = sorted((sx * (gx + g), sx * (rx - g)))                     # the leg down the side
-        ys = sorted((y_glass - sy * SPACER_CORNER, y_wall - sy * g))
+        xs = sorted((side * (gx + g), side * (wall_x - g)))               # the leg down the side
+        ys = sorted((y_glass - sy * SPACER_CORNER, y_glass + sy * height))
         box(name + " side", xs[0], ys[0], z0, xs[1], ys[1], z1, name)
-        cylinder(name + " relief", sx * (gx + g), y_glass + sy * g, z0 - 1, z1 + 1, 1.6, name, "cut")
-        step("solid.chamfer", name=name + " corner", body=name, distance=1.5, tangent_chain=False,
-             edges=[[sx * (rx - g), y_wall - sy * g, (z0 + z1) / 2]])
+        cylinder(name + " relief", side * (gx + g), y_glass, z0 - 1, z1 + 1, 1.0, name, "cut")
+        step("solid.chamfer", name=name + " corner", body=name, distance=1.0, tangent_chain=False,
+             edges=[[side * (wall_x - g), y_glass + sy * height, (z0 + z1) / 2]])
 step("appearance.assign", bodies=SPACERS, color="#3b3f46")
 
 TEST = "--test" in sys.argv

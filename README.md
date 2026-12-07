@@ -269,9 +269,13 @@ filament. Without it the words print as hollows.
 
 The bare panel is smaller than the recess (upstream's Inky sits on a board the
 size of it), so `backing-spacers.3mf` has four 0.6 mm corner pieces that lie
-on the mat, one in each corner of the recess round the glass's corner, and hold
-it centred. They are one part: turn two over. The bottom two sit either side of
-the ribbon. The
+on the mat, one in each corner of the recess round the glass's corner. The
+glass stands on the taller bottom pair, either side of the ribbon; the top pair
+is a little short, so it goes in even where the recess is not square, and each
+piece has a narrow leg down the side that centres the glass across. The frame's
+MDF back clamps the glass once it is closed. Their sizes come from the slack
+measured round the glass in one frame (`SLACK_DOWN`, `SLACK_ACROSS`): check
+yours. The
 picture area is not centred on the glass, so with the mat layout the firmware
 draws 25 px lower to centre the picture in the mat's window.
 
