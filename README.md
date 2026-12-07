@@ -70,8 +70,8 @@ and the release workflow builds its pack with them.
 
 On first power-up the panel shows instructions and the frame becomes a Wi-Fi
 network called **Avian Frame**. Join it from a phone, pick the home network,
-enter a postal code, and save. The KEY1 button (under the press-tab on the
-printed back) checks for birds at once; held for three seconds, or held while
+enter a postal code, and save. The KEY1 button (under the press-tab marked
+REFRESH on the printed back) checks for birds at once; held for three seconds, or held while
 powering up, it brings the setup page back. Two quick resets do the same.
 
 A small line under the collage says when it was drawn ("as of Nov 27"). If
@@ -241,14 +241,24 @@ down, no supports.
 
 `backing-slider.3mf` is the power switch's slider. Print it standing on the
 knob's far end (the end away from the fork), no supports. From inside, lower
-its knob into the far end of its window, where the tabs pass notches in the
-lip, and slide it towards the reset tab. Set the board's switch to OFF (towards
-the reset button), push the slider all the way towards the reset tab, and lay
-the board on its posts: the lever drops into the fork, whose lead-in steers the
-slider onto it. From then on the slider is held in its window: the lip stops it
-lifting off the lever, and the lever keeps it away from the notches. The knob
-sits just inside the back face, so the frame still hangs flat; a fingertip in
-its dish moves it.
+its knob into the end of its window nearest the reset tab, where the tabs pass
+notches in the lip, and slide it away from the tab. Set the board's switch to
+ON (away from the reset button), push the slider the same way as far as it
+goes, and lay the board on its posts: the lever drops into the fork, whose
+lead-in steers the slider onto it. From then on the slider is held in its
+window. The lip stops it lifting off the lever. It has its own stops just past
+the switch's: towards ON the knob meets the window's end, and towards OFF a
+finger on the slider meets the end of the board. A hard push lands on those and
+not on the switch, and the slider cannot get back to the notches. The stops
+assume the switch travels 2.0 mm (`SWITCH_TRAVEL`). The knob sits just inside
+the back face, so the frame still hangs flat; a fingertip pressed on the fin
+across it settles into the pocket either side and moves it.
+
+ON, OFF, REFRESH and RESET are sunk 0.6 mm into the back face, by the switch
+and under the pressing end of each tab. `backing-labels.3mf` is the letters, in
+place: for lettering in a second colour, load it together with
+`backing-bottom.3mf` as one object with two parts and give it the other
+filament. Without it the words print as hollows.
 
 The bare panel is smaller than the recess (upstream's Inky sits on a board the
 size of it), so `backing-spacers.3mf` has four 0.6 mm corner pieces that lie

@@ -4,6 +4,7 @@
   hardware/build_backing.py        # writes backing.sc, backing-*.3mf, backing.step
   hardware/build_backing.py --test=board|switch|usb   # backing-test-*.3mf: the board
                                    # area, its switch end, or the USB corner, for a fit print
+                                   # (board and switch: with their words, -labels.3mf)
   hardware/build_backing.py --test # writes backing-test-corner.3mf: one corner, to
                                    # try the fit and a press-tab cheaply
 
@@ -92,7 +93,9 @@ BOARD_SCREW_PILOT = 1.7
 # tall) has a lever 1.5 mm wide standing 1.78 mm past the button edge, sliding
 # along it; ON is towards the board's far end.
 SWITCH_LEVER_W, SWITCH_LEVER_OUT = 1.5, 1.78
-SWITCH_TRAVEL = 3.0                  # the slot allows this much; the switch's own stops end the travel
+# The board file does not give the lever's travel. The same switch from another
+# maker (MSS22D18) lists 2.0 +/- 0.2 mm.
+SWITCH_TRAVEL = 2.0
 
 # --- the battery (7565121 pouch cell) and the USB-C panel socket --------------------
 BATT_L, BATT_W, BATT_T = 123.0, 65.0, 7.5
@@ -221,30 +224,51 @@ for along in (BOARD_KEY1, BOARD_RESET):
     for x0, x1, y0, y1 in ((xc - 5, xc - 4, tip - 1, yh), (xc + 4, xc + 5, tip - 1, yh), (xc - 5, xc + 5, tip - 1, tip)):
         box("Press-tab slot", x0, y0, Z_COVER_BACK - 1, x1, y1, Z_FLOOR + 1, B, "cut")
 
-# Power switch slider, a separate print. Its knob fills a window in the back,
-# 0.2 mm inside the back face (the frame hangs flat on the wall), dished for a
-# fingertip. Two tabs each side of the knob sit under a 45-degree lip inside
+# Power switch slider, a separate print. Its knob fills a window in the back
+# and stays 0.2 mm inside the back face, because the frame hangs flat on the
+# wall. A fin stands across the middle of the knob with a pocket sunk each side
+# of it: a fingertip pressed on the fin settles into the pockets and pushes it
+# either way. Two tabs each side of the knob sit under a 45-degree lip inside
 # the window, so pushing the knob cannot lift the slider off the lever. The fork
 # on top catches the lever as the board goes on; its lead-in steers the slider
-# onto it. To fit it, lower it into the window's far end from inside, where
-# notches in the lip let the tabs through, and slide it towards the reset tab;
-# once the board is on, the lever keeps it away from the notches. It prints
-# standing on the knob's far end, with a 45-degree ramp under the fork.
+# onto it.
+#
+# To fit it, lower it into the window's end by the reset tab from inside, where
+# notches in the lip let the tabs through, and slide it away from the tab. That
+# leaves the window longer than the knob's travel, and a push into the spare
+# length must not reach the switch. So the slider has its own stops, just past
+# the lever's: towards ON the knob meets the window's end, and towards OFF a
+# finger on the slider meets the end of the board. The board is not there when
+# the slider goes in, and once it is on, the slider cannot get back to the notches.
+#
+# It prints standing on the knob's far end, with a 45-degree ramp under the
+# fork; the fin and the near end wall bridge between the knob's side rails.
 SLIDER = "Switch slider"
 sx = BOARD_X1 - BOARD_SWITCH                  # the lever, halfway through its travel
 board_top = Z_FLOOR + BOARD_STANDOFF + BOARD_T
 T2 = SWITCH_TRAVEL / 2
 C = 0.2                                       # running clearance
 gap_hw = SWITCH_LEVER_W / 2 + C
-KNOB_L, KNOB_HW = 12.0, 3.0                   # along the travel; half its width between the tabs
+KNOB_L, KNOB_HW = 16.0, 6.0                   # along the travel; half its width between the tabs
+FIN_T, POCKET, RAIL = 2.0, 2.2, 1.0           # the fin's thickness, the pockets' depth, the rim left round them
 TAB, TAB_L = 0.8, 2.5                         # how far each tab stands out, and its length
 LIP = 0.8                                     # the lip's overhang, and its height
-INSERT = 3.2                                  # how far past ON the slider goes in through the notches
+INSERT = 3.2                                  # how far past OFF the slider goes in through the notches
 CARRIAGE_T = 2.3                              # the slider's plate on the floor
-reset_slot = BOARD_X1 - BOARD_RESET - 5
-k_x1 = reset_slot - 1 - C - T2                # the knob's end towards the reset tab, mid-travel
+# How far past the lever's own stops the slider's are, once the fork's slack is
+# taken up. Towards ON it is the printed window that stops it, and the knob's
+# end is the face printed on the bed, so that side gets more.
+STOP_ON, STOP_OFF = 0.3, 0.15
+on_reach, off_reach = T2 + C + STOP_ON, T2 + C + STOP_OFF  # the slider's travel each way from the middle
+way_in = T2 + INSERT                          # from the middle to where the tabs meet the notches
+reset_x = BOARD_X1 - BOARD_RESET              # the reset tab's centre line
+win_x1 = reset_x - 5 - 2.0                    # 2 mm of wall is left between the window and the tab's slot
+k_x1 = win_x1 - C - way_in                    # the knob, mid-travel
 k_x0 = k_x1 - KNOB_L
-s_x1 = k_x1 + C                               # the fork's end towards the reset tab
+win_x0 = k_x0 - on_reach
+# The fork's end towards the reset tab: on its way in it stops short of the tab's wedge.
+s_x1 = min(sx + gap_hw + 2.0, reset_x - 3 - 0.3 - way_in)
+assert s_x1 - (sx + gap_hw) >= 1.5, "the fork's wall by the reset tab is too thin"
 post_edge = BOARD_Y1 - BOARD_HOLES[0][0] + 3  # the corner post reaches this far past the board's edge
 yc = BOARD_Y1 + 2.2 + KNOB_HW + TAB + C       # the window's centre line
 lip_z0, lip_z1 = Z_FLOOR - 2 * LIP, Z_FLOOR - LIP
@@ -263,6 +287,13 @@ box("Switch slider fork gap", sx - gap_hw, BOARD_Y1 - 1, board_top + 0.2,
     sx + gap_hw, BOARD_Y1 + SWITCH_LEVER_OUT + 0.5, fork_top + 1, SLIDER, "cut")
 step("solid.chamfer", name="Switch slider lead-in", body=SLIDER, distance=0.8, tangent_chain=False,
      edges=[[x, BOARD_Y1 + 1.3, fork_top] for x in (sx - gap_hw, sx + gap_hw)])
+# The OFF stop: it stands past the board's far end, above the corner post, and
+# meets the end of the board.
+STOP_LAP = 3.0                                # how much of the board's end it faces
+stop_x1 = BOARD_X0 - off_reach
+box("Switch slider stop", k_x0, BOARD_Y1 - STOP_LAP, Z_FLOOR + CARRIAGE_T, stop_x1, fork_y1, board_top + 1.5, SLIDER)
+assert stop_x1 - k_x0 >= 4, "the stop is too short to be stiff"
+assert fork_x0 - fork_h >= stop_x1, "the stop runs into the fork's ramp"
 box("Switch slider knob", k_x0, yc - KNOB_HW, Z_COVER_BACK + 0.2, k_x1, yc + KNOB_HW, Z_FLOOR + 0.01, SLIDER)
 tabs = ((k_x0, k_x0 + TAB_L), (k_x1 - TAB_L, k_x1))
 for tx0, tx1 in tabs:
@@ -271,16 +302,17 @@ for tx0, tx1 in tabs:
         box("Switch slider tab", tx0, min(y_in, y_out), Z_COVER_BACK + 0.2, tx1, max(y_in, y_out), Z_FLOOR - 1.0, SLIDER)
         step("solid.chamfer", name="Switch slider tab bevel", body=SLIDER, distance=0.75, tangent_chain=False,
              edges=[[(tx0 + tx1) / 2, y_out, Z_FLOOR - 1.0]])
-# A shallow dish across the knob's face for a fingertip.
-DISH_DEPTH, DISH_CHORD = 1.0, KNOB_L - 1.0
-dish_r = ((DISH_CHORD / 2) ** 2 + DISH_DEPTH ** 2) / (2 * DISH_DEPTH)
-step("solid.cylinder", name="Switch slider dish", radius=dish_r, height=20, axis="Y", operation="cut", targets=[SLIDER],
-     base=[(k_x0 + k_x1) / 2, yc - 10, Z_COVER_BACK + 0.2 + DISH_DEPTH - dish_r])
+# The finger pockets, one each side of the fin.
+fin_x = (k_x0 + k_x1) / 2
+for px0, px1 in ((k_x0 + RAIL, fin_x - FIN_T / 2), (fin_x + FIN_T / 2, k_x1 - RAIL)):
+    box("Switch slider pocket", px0, yc - KNOB_HW + RAIL, Z_COVER_BACK - 1,
+        px1, yc + KNOB_HW - RAIL, Z_COVER_BACK + 0.2 + POCKET, SLIDER, "cut")
+assert (KNOB_L - FIN_T) / 2 - RAIL >= 5 and 2 * (KNOB_HW - RAIL) >= 10, "the pockets are too small for a fingertip"
+assert Z_COVER_BACK + 0.2 + POCKET <= Z_FLOOR - 0.5, "the pockets cut through to the plate"
 step("appearance.assign", bodies=[SLIDER], color="#3b3f46")
 
 # The window: wide below the lip, narrow through it, with a 45-degree slope
 # between (it prints face down, so the slope needs no support).
-win_x0, win_x1 = k_x0 - T2 - INSERT - C, k_x1 + T2 + C
 w_hw, n_hw = KNOB_HW + TAB + C, KNOB_HW + C
 box("Switch window", win_x0, yc - w_hw, Z_COVER_BACK - 1, win_x1, yc + w_hw, lip_z1, B, "cut")
 box("Switch window neck", win_x0, yc - n_hw, lip_z1 - 0.01, win_x1, yc + n_hw, Z_FLOOR + 1, B, "cut")
@@ -292,13 +324,48 @@ for side in (-1, 1):
     step("solid.combine", name="Switch lip join", target=B, tools=["Switch lip"], operation="join")
 # Notches where the tabs pass the lip, at the slider's way-in position.
 for tx0, tx1 in tabs:
-    box("Switch window notch", tx0 - T2 - INSERT - C, yc - w_hw, Z_COVER_BACK - 1,
-        tx1 - T2 - INSERT + C, yc + w_hw, Z_FLOOR + 1, B, "cut")
-# Every way the slider sits on the switch, the tabs stay 0.3 mm or more under the lip.
-assert INSERT >= TAB_L + C + 0.3, "at ON the tabs nearest the notches would slip out"
-assert (k_x1 - TAB_L) - T2 - INSERT - C >= k_x0 + TAB_L + T2 + 0.3, "at OFF the near tabs would reach the far notches"
+    box("Switch window notch", tx0 + way_in - C, yc - w_hw, Z_COVER_BACK - 1,
+        tx1 + way_in + C, yc + w_hw, Z_FLOOR + 1, B, "cut")
+# Wherever its stops let the slider go, every tab is wholly under the lip.
+assert way_in - C - (TAB_L + off_reach) >= 0.1, "at its OFF stop the tabs would reach their notches"
+assert (k_x1 - TAB_L) - on_reach >= k_x0 + TAB_L + way_in + C + 0.3, "at its ON stop the near tabs would reach the far notches"
 assert yc - w_hw - post_edge >= 1.5, "the window runs into the corner post"
-assert CARRIAGE_T - BOARD_STANDOFF >= 0.25, "the fork would hit the corner post as it slides in"
+assert CARRIAGE_T - BOARD_STANDOFF >= 0.25, "the fork and the stop would hit the corner post"
+assert s_x1 + off_reach <= reset_x - 5 - 1, "in use the slider's plate reaches the reset tab's slot"
+
+# Words sunk into the back face: ON and OFF over the switch's window, and one
+# under the pressing end of each tab. A second body fills the letters, to print
+# in another colour; left out, they print as hollows. The sketch looks at the
+# back, so its x runs towards -X.
+LABELS = "Labels"
+LABEL_D = 0.6                                 # three layers deep, so the white hides the black
+SWITCH_LABEL_H, TAB_LABEL_H = 4.0, 3.2        # the capitals' heights
+tab_label_y = BOARD_Y1 + 0.3 - 1 - 1.5 - TAB_LABEL_H  # 1.5 mm below the slot round a tab's end
+WORDS = (("ON", win_x0 + 4.2, yc + w_hw + 2.0, SWITCH_LABEL_H),
+         ("OFF", win_x1 - 5.2, yc + w_hw + 2.0, SWITCH_LABEL_H),
+         ("REFRESH", BOARD_X1 - BOARD_KEY1, tab_label_y, TAB_LABEL_H),   # KEY1: a press checks for birds
+         ("RESET", reset_x, tab_label_y, TAB_LABEL_H))
+# SolidCraft's built-in face is Liberation Sans regular; the bold prints better at
+# this size, on a machine that has its file.
+try:
+    bold = subprocess.run(["fc-list", "Liberation Sans:style=Bold", "file"],
+                          capture_output=True, text=True).stdout.split(":")[0].strip()
+except OSError:
+    bold = ""
+face = {"font": bold} if bold else {}
+step("sketch.create", name="Labels sketch",
+     plane={"origin": [0, 0, Z_COVER_BACK], "x_dir": [-1, 0, 0], "y_dir": [0, 1, 0]})
+for word, x, y, height in WORDS:
+    step("sketch.text", text=word, at=[-x, y], height=height, align="center", **face)
+step("sketch.finish")
+step("solid.extrude", name="Labels", sketch="Labels sketch", distance=LABEL_D, direction="negative",
+     operation="new", body_name=LABELS)
+# The extrude makes a body of each letter; they become one.
+letters = sum(len(word) for word, *_ in WORDS)
+step("solid.combine", name="Labels as one", target=LABELS, tools=[f"{LABELS} ({n})" for n in range(2, letters + 1)],
+     operation="join", touching="one_body")
+step("solid.combine", name="Label hollows", target=B, tools=[LABELS], operation="cut", keep_tools=True)
+step("appearance.assign", bodies=[LABELS], color="#f2f2f2")
 
 # Battery: low walls on four sides, open at the corners for the leads. Nothing presses on the cell.
 wall_top = Z_FLOOR + 6
@@ -371,11 +438,15 @@ TEST = "--test" in sys.argv
 # window) and the slider; --test=usb: the bottom edge round the USB-C socket.
 TEST_PART = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--test=")), None)
 if TEST_PART == "board":
-    box("Board test", BOARD_X0 - 6, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 + 6, BOARD_Y1 + 26.5, 1, B, "intersect")
+    for body in (B, LABELS):
+        box("Board test", BOARD_X0 - 12, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 + 6, BOARD_Y1 + 26.5, 1, body, "intersect")
     step("file.export_3mf", path="backing-test-board.3mf", bodies=[B], quality="fine")
+    step("file.export_3mf", path="backing-test-board-labels.3mf", bodies=[LABELS], quality="fine")
 elif TEST_PART == "switch":
-    box("Switch test", BOARD_X0 - 6, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 - BOARD_RESET + 7, BOARD_Y1 + 26.5, 1, B, "intersect")
+    for body in (B, LABELS):
+        box("Switch test", BOARD_X0 - 12, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 - BOARD_RESET + 9.5, BOARD_Y1 + 26.5, 1, body, "intersect")
     step("file.export_3mf", path="backing-test-switch.3mf", bodies=[B], quality="fine")
+    step("file.export_3mf", path="backing-test-switch-labels.3mf", bodies=[LABELS], quality="fine")
     step("file.export_3mf", path="backing-slider.3mf", bodies=[SLIDER], quality="fine")
 elif TEST_PART == "usb":
     box("USB test", USB_X - 20, -COVER_H / 2 - 1, Z_COVER_BACK - 1, USB_X + 20, USB_Y0 + USB_LEN + 6, 1, B, "intersect")
@@ -393,6 +464,7 @@ else:
     step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
     step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
     step("file.export_3mf", path="backing-spacers.3mf", bodies=SPACERS, quality="fine")
+    step("file.export_3mf", path="backing-labels.3mf", bodies=[LABELS], quality="fine")
     step("file.export_3mf", path="backing-slider.3mf", bodies=[SLIDER], quality="fine")
 
 name = f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST else "backing"
