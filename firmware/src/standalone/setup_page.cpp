@@ -1,5 +1,7 @@
 #include "setup_page.h"
 
+#include "art_sets.h"
+
 #include "battery.h"
 
 namespace {
@@ -233,6 +235,19 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
           String(s.upsideDown ? " checked" : "") + "> The picture is upside down</label>"
           "<label class=c><input type=checkbox name=mat" + String(s.mat ? " checked" : "") +
           "> The frame has its mat in<small>Untick to draw right to the panel's edges.</small></label>";
+  if (ART_SETS[0].key) {
+    html += "<label>Artwork<select name=art>";
+    html += option("", "Japanese Woodblock: Western North America (built in)", !s.art.length());
+    bool listed = !s.art.length();
+    for (const ArtSet *set = ART_SETS; set->key; set++) {
+      html += option(set->key, set->name, s.art == set->key);
+      listed |= s.art == set->key;
+    }
+    if (!listed) html += option(s.art.c_str(), "The set this frame has now", true);
+    html += "</select><small>The frame downloads a new set after you save, which takes a few minutes. Sets that "
+            "add birds draw the rest in the built-in art; a set for another region holds that region's birds only."
+            "</small></label>";
+  }
   // The four ruler readings, in ruler units; empty until the owner has measured.
   auto reading = [&](const char *label, const char *name, int pixels) {
     return String("<label>") + label + "<input type=number step=0.5 min=0 max=160 name=" + name +

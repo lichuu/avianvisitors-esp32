@@ -64,9 +64,18 @@ the builder refuses a pack that will not fit. The small regional sets (20 to
 Bundles carry their own licences (CC BY-NC-SA 4.0 for every set today): the
 builder prints the credit line to pass on with the frame.
 
-A frame takes whatever art its update feed offers, so the feed has to be built
-with the same bundles: set the repository variable `PACK_BUNDLES` to the IDs
-and the release workflow builds its pack with them.
+A frame's owner can change the art without a cable. Each release builds a
+pack for every set in upstream's catalog (`tools/build_sets.py`) and lists
+them in the update feed; "Artwork" under More options on the setup page picks
+one, and the frame downloads it at its next wake and keeps to it through later
+updates. A small set joins the built-in birds (in the Holiday style, that
+style's own base set); a set of a hundred birds or more is a region of its own
+and its pack holds those birds alone, without flight poses where that is what
+it takes to fit. A set that will not fit is left off the list.
+
+A frame that has made no choice takes the feed's built-in pack. To change what
+that is, set the repository variable `PACK_BUNDLES` to bundle IDs and the
+release workflow builds it with them.
 
 On first power-up the panel shows instructions and the frame becomes a Wi-Fi
 network called **Avian Frame**. Join it from a phone, pick the home network,

@@ -16,6 +16,7 @@ struct Settings {
   // where the printed spacers put it.
   int matLeft = 0, matRight = 0, matTop = 0, matBottom = 0;
   bool matCheck = false;  // the next picture outlines that window, once, so the owner can see it is right
+  String art;  // the illustration set to draw with (a key from art_sets.h); empty for the built-in art
   String timezone = "auto";                    // "auto", or a POSIX TZ the owner chose
   int quietStart = 0, quietEnd = 0;            // local hours; equal = no quiet hours
   int pollMinutes = 30;
@@ -59,6 +60,7 @@ struct Settings {
     matTop = p.getInt("matTop", 0);
     matBottom = p.getInt("matBottom", 0);
     matCheck = p.getBool("matCheck", false);
+    art = p.getString("art", "");
     timezone = p.getString("timezone", timezone);
     quietStart = p.getInt("quietStart", 0);
     quietEnd = p.getInt("quietEnd", 0);
@@ -87,6 +89,7 @@ struct Settings {
     p.putInt("matTop", matTop);
     p.putInt("matBottom", matBottom);
     p.putBool("matCheck", matCheck);
+    p.putString("art", art);
     p.putString("timezone", timezone);
     p.putInt("quietStart", quietStart);
     p.putInt("quietEnd", quietEnd);

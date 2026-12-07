@@ -1,6 +1,7 @@
 name: release
 
-# Tag vX.Y.Z to ship: builds the standalone firmware and its asset pack, signs
+# Tag vX.Y.Z to ship: builds the standalone firmware, its asset pack and a
+# pack for each illustration set, signs
 # the update manifest, attaches everything to a GitHub release, and redeploys
 # the Pages site (web installer + the feed frames poll for updates).
 on:
@@ -13,8 +14,48 @@ permissions:
   id-token: write
 
 jobs:
+  # One pack per illustration set in upstream's catalog, for the setup page's
+  # Artwork list. Each takes a few minutes, so they build side by side.
+  plan:
+    name: List illustration sets
+    runs-on: ubuntu-latest
+    outputs:
+      sets: ${{ steps.list.outputs.sets }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "sets=$(python3 tools/build_sets.py --list)" >> "$GITHUB_OUTPUT"
+
+  sets:
+    name: Pack ${{ matrix.set }}
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        set: ${{ fromJSON(needs.plan.outputs.sets) }}
+    steps:
+      - uses: actions/checkout@v4
+      # A set that will not build or fit is left out of the list, not fatal.
+      - name: Build the pack
+        env:
+          SET: ${{ matrix.set }}  # from upstream's catalog: never pasted into the script
+        run: |
+          docker build -q -t avian-birdframe server
+          mkdir pack && chmod 777 pack
+          docker run --rm --shm-size 1g -v "$PWD/tools:/tools:ro" -v "$PWD/pack:/out" \
+            avian-birdframe python /tools/build_sets.py /out --only "$SET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: set-${{ matrix.set }}
+          path: pack
+          retention-days: 1
+
   release:
     name: Build and publish release
+    needs: [plan, sets]
+    # A set whose job failed is missing from this release; the rest still ship.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,10 +69,10 @@ jobs:
           restore-keys: |
             pio-esp32-${{ runner.os }}-
 
-      # Frames take whatever artwork the feed offers, so a frame flashed with a
-      # bundle needs the feed built with the same one: the repository variable
-      # PACK_BUNDLES holds bundle IDs for build_pack.py (empty: built-in art).
-      - name: Build the asset pack
+      # The art a frame has unless its owner chooses a set. The repository
+      # variable PACK_BUNDLES can change it (bundle IDs for build_pack.py);
+      # empty is upstream's built-in art.
+      - name: Build the built-in asset pack
         env:
           PACK_BUNDLES: ${{ vars.PACK_BUNDLES }}
         run: |
@@ -41,9 +82,18 @@ jobs:
             avian-birdframe python /tools/build_pack.py /out/assets.bin
           cp pack/assets.bin firmware/assets.bin
 
+      - name: Fetch the illustration sets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: set-*
+          path: sets
+
+      # The setup page lists the sets, so the list goes in before the build.
       - name: Build firmware
-        working-directory: firmware
-        run: uvx --from 'platformio>=6.1,<7' platformio run -e standalone
+        run: |
+          mkdir -p sets
+          tools/publish.py sets sets
+          cd firmware && uvx --from 'platformio>=6.1,<7' platformio run -e standalone
 
       - name: Sign the update manifest
         env:
@@ -56,7 +106,7 @@ jobs:
           fi
           export AVIAN_UPDATE_KEY="$RUNNER_TEMP/update_key.pem"
           printf '%s\n' "$UPDATE_SIGNING_KEY" > "$AVIAN_UPDATE_KEY"
-          tools/publish.py build --version "${TAG#v}"
+          tools/publish.py build --version "${TAG#v}" --sets sets
           rm -f "$AVIAN_UPDATE_KEY"
           tools/make_factory.sh dist/factory.bin
 

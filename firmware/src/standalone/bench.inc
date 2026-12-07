@@ -72,6 +72,7 @@ bool benchSet(const String &key, const String &value) {
   else if (key == "eyebrow") settings.eyebrow = on;
   else if (key == "mat") settings.mat = on;
   else if (key == "upsideDown") settings.upsideDown = on;
+  else if (key == "art") { settings.art = value; checkSoon(); }
   else if (key == "align") {  // left,right,top,bottom in ruler units; anything else clears it
     float at[4] = {0, 0, 0, 0};
     sscanf(value.c_str(), "%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3]);
@@ -153,7 +154,7 @@ void benchNoteFirmware() {
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup | rulers");
         Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | update [forget] | report | page | portal | clear | erase | sleep | reboot");
-        Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown align (l,r,t,b)");
+        Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown align (l,r,t,b) art (set id)");
         Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
       } else if (command == "status") {
@@ -233,7 +234,7 @@ void benchNoteFirmware() {
         if (rest == "forget") Serial.println("update: the next wake will look for one");
         else if (!connect(networkTime)) error = "could not join Wi-Fi";
         else {
-          checkForUpdate(pack);   // restarts if it installs anything
+          checkForUpdate(pack, settings.art.c_str());   // restarts if it installs anything
           Serial.println("update: nothing newer than what is running");
         }
       } else if (command == "report") {

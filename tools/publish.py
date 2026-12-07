@@ -8,9 +8,15 @@ update.cpp). The release workflow runs this; it also works by hand.
       Creates your signing key (once) and writes firmware/include/update_config.h,
       which is committed: it holds the URL and the public half of the key.
 
-  tools/publish.py build --version 1.2.3
+  tools/publish.py build --version 1.2.3 [--sets DIR]
       Writes dist/: the firmware and asset pack under content-named files, a
       signed manifest.json, and a web-installer manifest for factory.bin.
+      --sets adds the packs tools/build_sets.py built: the illustration sets
+      an owner can choose on the setup page.
+
+  tools/publish.py sets DIR
+      Writes firmware/include/art_sets.h, the list of those sets the setup
+      page shows. Run it before building the firmware that goes in the feed.
 
 The private key lives in ~/.config/avian-frame/ (and, for the workflow, in the
 UPDATE_SIGNING_KEY repository secret). Lose it and frames in the field can no
@@ -33,7 +39,40 @@ CONFIG = os.path.join(ROOT, "firmware", "include", "update_config.h")
 FIRMWARE = os.path.join(ROOT, "firmware", ".pio", "build", "standalone", "firmware.bin")
 ASSETS = os.path.join(ROOT, "firmware", "assets.bin")
 DIST = os.path.join(ROOT, "dist")
+SETS = os.path.join(ROOT, "firmware", "include", "art_sets.h")
 PACK_FORMAT = 1  # collage::PACK_FORMAT
+
+
+def read_sets(directory):
+    """The sets under `directory` (any depth: one sets.json per build job), as
+    (key, name, path of its pack), sorted by name."""
+    found = {}
+    for folder, _, files in os.walk(directory):
+        if "sets.json" in files:
+            for entry in json.load(open(os.path.join(folder, "sets.json"))):
+                found[entry["key"]] = (entry["key"], entry["name"], os.path.join(folder, entry["file"]))
+    return sorted(found.values(), key=lambda s: s[1])
+
+
+def pack_entry(path):
+    data = open(path, "rb").read()
+    if data[:4] != b"AVPK" or int.from_bytes(data[4:6], "little") != PACK_FORMAT:
+        raise SystemExit(f"{path} is not a pack this firmware reads")
+    pack_id = data[36:52].hex()
+    return data, {"file": f"assets-{pack_id}.bin", "id": pack_id, "md5": hashlib.md5(data).hexdigest(),
+                  "size": len(data), "format": PACK_FORMAT}
+
+
+def write_sets(directory):
+    def quoted(text):
+        return json.dumps(text, ensure_ascii=True)  # a C string literal, near enough: names are plain text
+    rows = "".join(f"    {{{quoted(key)}, {quoted(name)}}},\n" for key, name, _ in read_sets(directory))
+    with open(SETS, "w") as f:
+        f.write("// The illustration sets the update feed offers besides the built-in art, for\n"
+                "// the setup page's Artwork list. Written by tools/publish.py sets.\n#pragma once\n\n"
+                "struct ArtSet {\n  const char *key, *name;\n};\n\n// Ends with a null key.\n"
+                f"constexpr ArtSet ART_SETS[] = {{\n{rows}    {{nullptr, nullptr}},\n}};\n")
+    print(f"wrote {os.path.relpath(SETS, ROOT)}: {rows.count(chr(10))} sets")
 
 
 def openssl(*args, data=None):
@@ -59,26 +98,31 @@ def init(url):
     print(f"wrote {os.path.relpath(CONFIG, ROOT)}; now build and flash the standalone firmware")
 
 
-def build(version, env="standalone"):
+def build(version, env="standalone", sets=None):
     built = os.path.join(ROOT, "firmware", ".pio", "build", env, "firmware.bin")
     for path in (KEY, CONFIG, built, ASSETS):
         if not os.path.exists(path):
             raise SystemExit(f"missing {path}")
     firmware = open(built, "rb").read()
-    assets = open(ASSETS, "rb").read()
-    if assets[:4] != b"AVPK" or int.from_bytes(assets[4:6], "little") != PACK_FORMAT:
-        raise SystemExit("assets.bin is not a pack this firmware reads")
-    fw_md5, pack_md5, pack_id = hashlib.md5(firmware).hexdigest(), hashlib.md5(assets).hexdigest(), assets[36:52].hex()
-    manifest = json.dumps({
-        "version": version,
-        "firmware": {"file": f"firmware-{fw_md5}.bin", "md5": fw_md5, "size": len(firmware)},
-        "assets": {"file": f"assets-{pack_id}.bin", "id": pack_id, "md5": pack_md5, "size": len(assets),
-                   "format": PACK_FORMAT},
-    }, indent=1).encode()
+    assets, stock = pack_entry(ASSETS)
+    fw_md5 = hashlib.md5(firmware).hexdigest()
+    files = {f"firmware-{fw_md5}.bin": firmware, stock["file"]: assets}
+    # "assets" is the built-in art, what a frame takes unless its owner chose
+    # a set; "art" holds the sets, by the key the setup page stores.
+    art = {}
+    for key, _, path in read_sets(sets) if sets else ():
+        data, art[key] = pack_entry(path)
+        files[art[key]["file"]] = data
+    manifest = {"version": version,
+                "firmware": {"file": f"firmware-{fw_md5}.bin", "md5": fw_md5, "size": len(firmware)},
+                "assets": stock}
+    if art:
+        manifest["art"] = art
+    manifest = json.dumps(manifest, indent=1).encode()
+    files["manifest.json"] = manifest
     shutil.rmtree(DIST, ignore_errors=True)
     os.makedirs(DIST)
-    for name, payload in ((f"firmware-{fw_md5}.bin", firmware), (f"assets-{pack_id}.bin", assets),
-                          ("manifest.json", manifest)):
+    for name, payload in files.items():
         with open(os.path.join(DIST, name), "wb") as f:
             f.write(payload)
     signature = openssl("dgst", "-sha256", "-sign", KEY, data=manifest)
@@ -98,9 +142,16 @@ def main():
     builder = sub.add_parser("build")
     builder.add_argument("--version", default="dev")
     builder.add_argument("--env", default="standalone", help="the PlatformIO build to publish (bench, to try an update)")
+    builder.add_argument("--sets", metavar="DIR", help="packs from tools/build_sets.py to offer as illustration sets")
     sub.add_parser("init").add_argument("--url", required=True)
+    sub.add_parser("sets").add_argument("directory")
     args = ap.parse_args()
-    init(args.url) if args.command == "init" else build(args.version, args.env)
+    if args.command == "init":
+        init(args.url)
+    elif args.command == "sets":
+        write_sets(args.directory)
+    else:
+        build(args.version, args.env, args.sets)
 
 
 if __name__ == "__main__":

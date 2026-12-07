@@ -12,8 +12,12 @@
 // Installs newer firmware or artwork if the manifest offers any; restarts if
 // it installed something. `pack` is the mapped asset pack, or null if the
 // frame has none it can read, in which case the check is not rate-limited.
-// Call with Wi-Fi up.
-void checkForUpdate(const uint8_t *pack);
+// `art` is the illustration set the owner chose (a key of the manifest's
+// "art"), or "" for the built-in art. Call with Wi-Fi up.
+void checkForUpdate(const uint8_t *pack, const char *art);
+
+// Makes the next wake check for an update, whenever the last check was.
+void checkSoon();
 
 // Where this build looks for updates, or "" if it never does.
 const char *updateUrl();

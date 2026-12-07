@@ -11,6 +11,7 @@
 
 #include "birds.h"
 #include "setup_page.h"
+#include "update.h"
 
 namespace {
 
@@ -43,6 +44,7 @@ Settings fromForm(WebServer &form, Settings next) {
   next.quietEnd = constrain(form.arg("quietEnd").toInt(), 0, 23);
   next.upsideDown = form.hasArg("upsideDown");
   next.mat = form.hasArg("mat");
+  if (form.hasArg("art")) next.art = form.arg("art");
   Settings before = next;
   next.align(form.arg("matLeft").toFloat(), form.arg("matRight").toFloat(), form.arg("matTop").toFloat(),
              form.arg("matBottom").toFloat());
@@ -172,6 +174,7 @@ void runPortal(Settings &settings, const std::function<void()> &drawRulers) {
                                         "<p><a href=/>Back</a></p>"));
       return;
     }
+    if (next.art != settings.art) checkSoon();  // fetch the chosen artwork at the first wake
     settings = next;
     settings.save();
     server.send(200, "text/html",

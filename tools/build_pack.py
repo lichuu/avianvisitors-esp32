@@ -240,6 +240,8 @@ def main():
                     help="draw this bundle from avianvisitors.com/bundles; repeat for several regions "
                          "of one style (default: $PACK_BUNDLES)")
     ap.add_argument("--bundle-cache", metavar="DIR", help="keep downloaded bundles here between builds")
+    ap.add_argument("--bundle-only", action="store_true",
+                    help="leave the built-in birds out: for a bundle that is a whole region of its own")
     ap.add_argument("--max-bytes", type=int, default=PARTITION, help="refuse a pack larger than the frame's flash")
     args = ap.parse_args()
 
@@ -271,6 +273,8 @@ def main():
         if nameless:
             print("bundle: left out, no English name: " + ", ".join(nameless))
     bases = sorted(k for k in dims if not k.endswith("-2") and k in masks)
+    if args.bundle and args.bundle_only:
+        bases = [b for b in bases if b in birds]
     if args.only:
         bases = [b for b in bases if b in args.only.split(",")]
     missing = [b for b in bases if b not in named]

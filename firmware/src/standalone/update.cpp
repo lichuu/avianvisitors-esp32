@@ -4,7 +4,8 @@
 
 #if !__has_include("update_config.h")
 
-void checkForUpdate(const uint8_t *) {}
+void checkForUpdate(const uint8_t *, const char *) {}
+void checkSoon() {}
 const char *updateUrl() { return ""; }
 
 #else
@@ -44,7 +45,7 @@ struct Download {
 
 bool fetchText(const char *file, String &text) {
   Download d(file);
-  if (!d.ok() || d.size > 8192) return false;
+  if (!d.ok() || d.size > 32768) return false;
   text = d.http.getString();
   return true;
 }
@@ -152,7 +153,13 @@ void installPack(JsonVariant entry, const uint8_t *pack) {
 
 const char *updateUrl() { return UPDATE_URL; }
 
-void checkForUpdate(const uint8_t *pack) {
+void checkSoon() {
+  Preferences state;
+  state.begin("update");
+  state.remove("checked");
+}
+
+void checkForUpdate(const uint8_t *pack, const char *art) {
   Preferences state;
   state.begin("update");
   int64_t now = time(nullptr);
@@ -167,7 +174,17 @@ void checkForUpdate(const uint8_t *pack) {
   Serial.printf("update: manifest offers version %s\n", manifest["version"] | "?");
   // Firmware first: a new pack format needs the firmware that reads it.
   if (pack) installFirmware(manifest["firmware"]);
-  installPack(manifest["assets"], pack);
+  JsonVariant artwork = manifest["assets"];
+  if (art && *art) {
+    artwork = manifest["art"][art];
+    // A set the feed has dropped: keep the pack the frame has rather than
+    // swap the owner's choice for the built-in art.
+    if (artwork.isNull()) {
+      if (pack) return;
+      artwork = manifest["assets"];
+    }
+  }
+  installPack(artwork, pack);
 }
 
 #endif

@@ -279,6 +279,10 @@ String signatureOf(const std::vector<Sighting> &birds) {
   mix(String(DRAWING_REVISION) + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
       (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-") + (settings.matCheck ? "c" : "-") +
       (settings.aligned() ? String(settings.matLeft) + "," + settings.matRight + "," + settings.matTop + "," + settings.matBottom : String()));
+  // The artwork too: a new pack redraws the same birds in it.
+  char art[33];
+  for (int i = 0; i < 16; i++) snprintf(art + i * 2, 3, "%02x", collage::packId(pack)[i]);
+  mix(art);
   for (const String &part : parts) mix(part);
   char hex[17];
   snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(hash));
@@ -440,7 +444,7 @@ void run(bool redraw) {
     settings.verified = true;
     settings.save();
   }
-  if (clockSet()) checkForUpdate(pack);  // restarts if it installs anything
+  if (clockSet()) checkForUpdate(pack, settings.art.c_str());  // restarts if it installs anything
 
   std::vector<Sighting> birds;
   if (!fetchBirds(settings, pack, birds)) {
@@ -536,7 +540,7 @@ void setup() {
     Serial.println("no asset pack in flash: run `platformio run -e standalone -t uploadassets`");
     // An interrupted artwork update leaves the frame here; fetch it again.
     bool networkTime;
-    if (settings.complete() && connect(networkTime)) checkForUpdate(nullptr);
+    if (settings.complete() && connect(networkTime)) checkForUpdate(nullptr, settings.art.c_str());
     deepSleep();
   }
   esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
