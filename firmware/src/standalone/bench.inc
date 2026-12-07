@@ -76,6 +76,7 @@ bool benchSet(const String &key, const String &value) {
     float at[4] = {0, 0, 0, 0};
     sscanf(value.c_str(), "%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3]);
     settings.align(at[0], at[1], at[2], at[3]);
+    settings.matCheck = settings.aligned();
   }
   else if (key == "quietStart") settings.quietStart = value.toInt();
   else if (key == "quietEnd") settings.quietEnd = value.toInt();

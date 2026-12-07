@@ -50,6 +50,7 @@ Settings fromForm(WebServer &form, Settings next) {
   // turned over and the readings were left alone, turn them over with it.
   bool sameReadings = next.matLeft == before.matLeft && next.matRight == before.matRight &&
                       next.matTop == before.matTop && next.matBottom == before.matBottom;
+  next.matCheck = next.aligned() && (!sameReadings || before.matCheck);
   if (next.aligned() && sameReadings && next.upsideDown != wasUpsideDown) {
     next.matLeft = 1200 - before.matRight, next.matRight = 1200 - before.matLeft;
     next.matTop = 1600 - before.matBottom, next.matBottom = 1600 - before.matTop;

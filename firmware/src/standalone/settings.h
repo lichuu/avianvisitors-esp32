@@ -15,6 +15,7 @@ struct Settings {
   // alignment rulers. All zero: not measured, so the window is taken to be
   // where the printed spacers put it.
   int matLeft = 0, matRight = 0, matTop = 0, matBottom = 0;
+  bool matCheck = false;  // the next picture outlines that window, once, so the owner can see it is right
   String timezone = "auto";                    // "auto", or a POSIX TZ the owner chose
   int quietStart = 0, quietEnd = 0;            // local hours; equal = no quiet hours
   int pollMinutes = 30;
@@ -57,6 +58,7 @@ struct Settings {
     matRight = p.getInt("matRight", 0);
     matTop = p.getInt("matTop", 0);
     matBottom = p.getInt("matBottom", 0);
+    matCheck = p.getBool("matCheck", false);
     timezone = p.getString("timezone", timezone);
     quietStart = p.getInt("quietStart", 0);
     quietEnd = p.getInt("quietEnd", 0);
@@ -84,6 +86,7 @@ struct Settings {
     p.putInt("matRight", matRight);
     p.putInt("matTop", matTop);
     p.putInt("matBottom", matBottom);
+    p.putBool("matCheck", matCheck);
     p.putString("timezone", timezone);
     p.putInt("quietStart", quietStart);
     p.putInt("quietEnd", quietEnd);

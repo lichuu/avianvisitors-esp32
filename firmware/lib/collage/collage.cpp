@@ -828,6 +828,19 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
     ok &= drawLabel(canvas, LabelRecord(t.label), x, y, (t.labelBox.x1 - t.labelBox.x0) * scale,
                     (t.labelBox.y1 - t.labelBox.y0) * scale, head.ink);
   }
+  if (options.outline) {
+    // A check on the alignment: with the readings right, this line shows as
+    // an even border just inside all four edges of the mat.
+    constexpr int INSET = 9, LINE = 2;
+    int x0 = options.window[0] + INSET, x1 = options.window[1] - INSET;
+    int y0 = options.window[2] + INSET, y1 = options.window[3] - INSET;
+    for (int y = std::max(y0, 0); y < std::min(y1, HEIGHT); y++) {
+      for (int x = std::max(x0, 0); x < std::min(x1, WIDTH); x++) {
+        bool edge = x < x0 + LINE || x >= x1 - LINE || y < y0 + LINE || y >= y1 - LINE;
+        if (edge) canvas.px[y * WIDTH + x] = SOLID_INK;
+      }
+    }
+  }
   if (footer) {
     int footerTop = int((HEIGHT + boxH) / 2 + options.shiftDown - footerH + FOOTER_GAP);
     ok &= drawText(canvas, font, options.footer, middle, footerTop, head.ink);

@@ -1,6 +1,6 @@
 // Runs the board's collage renderer on a PC.
 //   g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/collage/collage.cpp -o render_host
-//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--window=l,r,t,b] [--rulers] [--setup] "Cyanocitta cristata=40" "Poecile atricapillus=25" ...
+//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--window=l,r,t,b] [--rulers] [--outline] [--setup] "Cyanocitta cristata=40" "Poecile atricapillus=25" ...
 // frame.bin is what the panel would be sent; server/panel.py's unpack() turns it into a PNG.
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +31,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--mat")) options.behindA5Mat();
     else if (!strcmp(argv[i], "--setup")) setup = true;
     else if (!strcmp(argv[i], "--rulers")) rulers = true;
+    else if (!strcmp(argv[i], "--outline")) options.outline = true;
     else if (!strncmp(argv[i], "--window=", 9)) {  // the mat window's edges, in ruler units
       float at[4] = {0, 0, 0, 0};
       sscanf(argv[i] + 9, "%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3]);

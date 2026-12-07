@@ -90,7 +90,9 @@ mat" under More options lines it up. "Draw the rulers on the frame" puts a
 numbered ruler across the panel and another down it; read the number where
 each edge of the mat crosses a ruler (one unit is 10 px, 1.7 mm), type the
 four into the page and save. The collage is then centred in that window, and
-made smaller if the window is smaller than A5. Set "The picture is upside
+made smaller if the window is smaller than A5. The first picture after that
+has a thin line round it, which should sit evenly just inside the mat; the
+next redraw drops it. Set "The picture is upside
 down" first: the rulers are drawn the way up the picture will be.
 
 The pack holds all 666 of upstream's illustrations at 320 px, their packing

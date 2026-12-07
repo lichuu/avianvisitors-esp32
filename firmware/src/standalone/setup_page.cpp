@@ -240,7 +240,7 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
   };
   html += String("<p style=margin-bottom:6px><b>Centre the picture in the mat</b></p>") + "<small style=margin-bottom:10px>If the "
           "picture sits off-centre in the mat's window, draw the rulers, then type in the number where each edge "
-          "of the mat crosses a ruler. Halves are fine. Empty all four to go back to the usual place.</small>"
+          "of the mat crosses a ruler. Halves are fine. The next picture has a thin line round it that should sit evenly just inside the mat; it goes at the following redraw. Empty all four to go back to the usual place.</small>"
           "<button type=button id=rulers class=second>Draw the rulers on the frame</button><div class=row>" +
           reading("Left", "matLeft", s.matLeft) + reading("Right", "matRight", s.matRight) + "</div><div class=row>" +
           reading("Top", "matTop", s.matTop) + reading("Bottom", "matBottom", s.matBottom) + "</div></details>";

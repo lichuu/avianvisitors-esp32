@@ -277,7 +277,7 @@ String signatureOf(const std::vector<Sighting> &birds) {
     hash = (hash ^ 0xFF) * 0x100000001B3ULL;
   };
   mix(String(DRAWING_REVISION) + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
-      (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-") +
+      (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-") + (settings.matCheck ? "c" : "-") +
       (settings.aligned() ? String(settings.matLeft) + "," + settings.matRight + "," + settings.matTop + "," + settings.matBottom : String()));
   for (const String &part : parts) mix(part);
   char hex[17];
@@ -322,6 +322,7 @@ bool draw(const std::vector<Sighting> &birds, uint32_t seed, const String &foote
   options.eyebrow = settings.eyebrow;
   if (settings.mat && settings.aligned()) {
     options.behindMat(settings.matLeft, settings.matRight, settings.matTop, settings.matBottom);
+    options.outline = settings.matCheck;
   } else if (settings.mat) {
     options.behindA5Mat();
   }
@@ -337,6 +338,12 @@ bool draw(const std::vector<Sighting> &birds, uint32_t seed, const String &foote
   Serial.printf("rendered in %lu ms\n", millis() - began);
   bool shown = show(frame, signature);
   free(frame);
+  if (shown && options.outline) {
+    // The outline is for one look. The signature no longer matches, so the
+    // next redraw the schedule allows draws the picture without it.
+    settings.matCheck = false;
+    settings.save();
+  }
   return shown;
 }
 

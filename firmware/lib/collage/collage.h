@@ -34,6 +34,8 @@ struct Options {
   float collageWidth = 0.9f; // collage width as a fraction of the opening
   float shiftDown = 0;       // moves the opening and everything in it down, in pixels
   float shiftRight = 0;      // and to the right
+  bool outline = false;      // draw a thin line just inside the measured mat window
+  int window[4] = {0, 0, 0, 0};  // that window: left, right, top, bottom, in pixels
 
   // Upstream's layout for its frame: an A4 frame whose mat has an A5 window.
   // Everything is drawn inside that window. The printed spacers centre the
@@ -54,6 +56,7 @@ struct Options {
     opening *= std::clamp(std::min((right - left) / 892.0f, (bottom - top) / 1265.0f), 0.6f, 1.0f);
     shiftRight = (left + right - WIDTH) / 2.0f;
     shiftDown = (top + bottom - HEIGHT) / 2.0f;
+    window[0] = left, window[1] = right, window[2] = top, window[3] = bottom;
   }
 };
 
