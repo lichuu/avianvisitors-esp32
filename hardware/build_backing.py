@@ -96,8 +96,7 @@ USB_LEN = 34.5                       # flange face to the end of the strain reli
 # Measured on the cable (calipers), except the body's width, scaled off a photo (~12):
 USB_FLANGE_T = 6.5                   # flange thickness
 USB_BODY_W = 12.5                    # the body behind the flange; 8 tall, flush with the flange
-USB_HOLES = 15.25                    # screw spacing (the holes are slots, +/- 0.8)
-USB_PANEL = 1.6                      # wall left in front of the flange; the screws clamp through it
+USB_PANEL = 1.6                      # wall left in front of the flange; a pull on the cable meets it
 USB_X = 85.0                         # along the bottom edge, clear of the panel's ribbon
 
 # --- derived ---------------------------------------------------------------------
@@ -223,9 +222,11 @@ box("Battery wall", cx - 30, BATT_Y0 - 2.1, Z_FLOOR, cx + 30, BATT_Y0 - 0.5, wal
 box("Battery wall", cx - 30, BATT_Y0 + BATT_W + 0.5, Z_FLOOR, cx + 30, BATT_Y0 + BATT_W + 2.1, wall_top, B)
 
 # USB-C socket in the bottom edge, so the frame charges without leaving the wall.
-# The flange sits in a pocket behind a thin wall and two screws from outside
-# pull it against that wall. Every cut is open towards the frame, so the cable
-# drops in and nothing needs support; the back of the wood closes it over.
+# The flange sits in a pocket behind a thin wall, with a shoulder behind it where
+# the pocket narrows to the body's channel, and the back of the wood over it: a
+# plug pushed in or pulled out cannot move it, so it needs no screws (they would
+# show on the bottom edge). Every cut is open towards the frame, so the cable
+# drops in and nothing needs support.
 top = Z_FRAME_BACK + 1
 y_out = -COVER_H / 2
 box("USB plug opening", USB_X - 6.5, y_out - 1, USB_Z0 + 0.5, USB_X + 6.5, USB_Y0 + 0.1, top, B, "cut")
@@ -234,9 +235,6 @@ box("USB flange pocket", USB_X - USB_FLANGE_W / 2 - 0.25, USB_Y0, USB_Z0 - 0.15,
 # The body is 1.4 mm deeper than the cavity floor, so its channel runs on into the floor.
 box("USB body channel", USB_X - USB_BODY_W / 2 - 0.5, USB_Y0 + USB_FLANGE_T, USB_Z0 - 0.15,
     USB_X + USB_BODY_W / 2 + 0.5, USB_Y0 + USB_LEN + 2, top, B, "cut")
-for sx in (1, -1):
-    xc, zc = USB_X + sx * USB_HOLES / 2, USB_Z0 + USB_FLANGE_H / 2
-    box("USB screw slot", xc - 2.5, y_out - 1, zc - 1.7, xc + 2.5, USB_Y0 + 0.1, zc + 1.7, B, "cut")
 
 # Keyhole for a wall screw, and the four screws into the frame. The screw heads
 # sink flush, so the back still lies flat on the wall; the countersink faces the

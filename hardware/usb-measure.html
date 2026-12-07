@@ -60,11 +60,11 @@
   <section class="item">
     <div>
       <h2><span class="n ok">✓</span>USB extension: done</h2>
-      <p class="why">Measured and photographed. The socket's pocket, screw slots and channel in the model now use these numbers.</p>
+      <p class="why">Measured and photographed. The socket's pocket and channel in the model now use these numbers; the pocket holds it, so it has no screws.</p>
       <table>
         <tr><td>Plate, 25 × 8 mm (listing)</td><td class="ok">fits the 10 mm edge flush</td></tr>
         <tr><td>Plate thickness 6.5 mm (measured)</td><td class="ok">pocket deepened from 6</td></tr>
-        <tr><td>Screw spacing 15.25 mm (measured)</td><td class="ok">slots moved from 16.5</td></tr>
+        <tr><td>Screw spacing 15.25 mm (measured)</td><td class="ok">not used: no screws</td></tr>
         <tr><td>Block behind: about 12 wide (photo) × 8 tall (measured)</td><td class="ok">fits its 13.5 × 8.75 channel</td></tr>
         <tr><td>Overall depth 34.5 mm (listing, photo agrees)</td><td class="ok">fits</td></tr>
         <tr><td>Screws</td><td class="ok">included</td></tr>
@@ -226,7 +226,7 @@ function update() {
   localStorage.setItem(STORE, JSON.stringify(all));
 
   // Progress pills and the step badges.
-  const pills = [`<span class="pill done">✓ USB extension</span>`, `<span class="pill done">✓ USB screws</span>`];
+  const pills = [`<span class="pill done">✓ USB extension</span>`, `<span class="pill done">✓ USB socket</span>`];
   for (const [key, ready] of Object.entries(STEPS)) {
     const ok = ready();
     pills.push(`<span class="pill ${ok ? "done" : "todo"}">${ok ? "✓" : "○"} ${NAMES[key]}</span>`);
