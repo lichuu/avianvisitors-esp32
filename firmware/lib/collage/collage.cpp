@@ -406,10 +406,17 @@ Box layout(const Header &head, std::vector<Tile> &tiles, std::vector<uint32_t> c
   }
   if (total > budget) {
     // Squeeze the overshoot out of the larger tiles; the floor stays intact.
+    // When the floored tiles alone nearly fill the budget, that would shrink the
+    // most-heard birds to nothing (upstream issue #119), so scale everything.
     float flexible = total - fixed;
-    float shrink = flexible > 0 ? std::min(1.0f, std::max(0.0f, budget - fixed) / flexible) : 1;
-    for (Tile &t : tiles) {
-      if (t.area > minArea + 1e-9f) t.area *= shrink;
+    size_t flexCount = std::count_if(tiles.begin(), tiles.end(), [&](const Tile &t) { return t.area > minArea + 1e-9f; });
+    if (budget - fixed < flexCount * minArea) {
+      for (Tile &t : tiles) t.area *= budget / total;
+    } else {
+      float shrink = flexible > 0 ? std::min(1.0f, (budget - fixed) / flexible) : 1;
+      for (Tile &t : tiles) {
+        if (t.area > minArea + 1e-9f) t.area *= shrink;
+      }
     }
   }
   std::vector<Tile *> order;
