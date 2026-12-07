@@ -85,7 +85,9 @@ TALLEST_PART = 5.9                   # off the board's parts side
 # off the board between it and the battery. It is 8 thick and reaches about 6.9
 # off the parts side (hard to measure), further than any part.
 PLUG_REACH = 6.9
-PEG_D = 2.2
+# The board's 2.5 mm holes take the M2 machine screws it comes with; they cut
+# their own thread in the posts. Any length up to 6 mm.
+BOARD_SCREW_PILOT = 1.7
 # The power switch (SW1 in Seeed's board file: an MK-22D18 side-toggle, body 3.2
 # tall) has a lever 1.5 mm wide standing 1.78 mm past the button edge, sliding
 # along it; ON is towards the board's far end.
@@ -189,11 +191,13 @@ box("Cavity", -REBATE_W / 2 + 2, -REBATE_H / 2 + 2, Z_FLOOR, REBATE_W / 2 - 2, R
 # sawtooth hangers are riveted to that MDF and stand a few millimetres above
 # it, so the cover has to stay clear of the whole recess.
 
-# Driver board: a standoff with a peg under each of its four mounting holes.
+# Driver board: a post under each of its four mounting holes, screwed into. The
+# pilot stops 0.5 mm short of the back face, room for an M2 x 6.
 for across, along in BOARD_HOLES:
     x, y = BOARD_X1 - along, BOARD_Y1 - across
     cylinder("Board standoff", x, y, Z_FLOOR, Z_FLOOR + BOARD_STANDOFF, 6, B)
-    cylinder("Board peg", x, y, Z_FLOOR + BOARD_STANDOFF, Z_FLOOR + BOARD_STANDOFF + BOARD_T + 1.4, PEG_D, B)
+    cylinder("Board screw pilot", x, y, Z_COVER_BACK + 0.5, Z_FLOOR + BOARD_STANDOFF + 1, BOARD_SCREW_PILOT, B, "cut")
+assert Z_FLOOR + BOARD_STANDOFF - (Z_COVER_BACK + 0.5) + BOARD_T >= 6, "an M2 x 6 would reach the back face"
 # Press-tabs: the buttons push sideways, so each gets a tongue cut into the back
 # wall with a 45-degree wedge inside. Pressing the tongue into the back drives
 # the wedge up past the plunger and pushes it in.
@@ -221,26 +225,24 @@ for along in (BOARD_KEY1, BOARD_RESET):
 # lever's tip; its stem runs through a slot in the back and ends just inside the
 # back face, grooved for a fingernail; its plate rests on the floor either side
 # of the slot. It drops in from inside, set to match the switch, before the board
-# goes on. Printed on its board-side face it rises straight from the bed, apart
-# from the stem's 45-degree underside and a 1.9 mm bridge over the fork.
+# goes on. One width throughout, so it prints lying on its side with no supports
+# (the fork's gap and the groove are short bridges).
 SLIDER = "Switch slider"
 sx = BOARD_X1 - BOARD_SWITCH                  # the lever, halfway through its travel
 board_top = Z_FLOOR + BOARD_STANDOFF + BOARD_T
 s_y0 = BOARD_Y1 + 0.3                         # the slider's board-side face
 gap_hw = SWITCH_LEVER_W / 2 + 0.2
-fork_hw = gap_hw + 1.4                        # two 1.4 mm tines either side of the lever
-stem_hw, stem_y0, stem_y1 = 2.0, s_y0 + 3.7, s_y0 + 9.7
-box("Switch slider plate", sx - fork_hw, s_y0, Z_FLOOR, sx + fork_hw, stem_y1 + 1.9, Z_FLOOR + 1.2, SLIDER, "new")
-box("Switch slider fork", sx - fork_hw, s_y0, Z_FLOOR + 0.6, sx + fork_hw, s_y0 + 3.2, board_top + 3.0, SLIDER)
+hw = 2.0                                      # half width of every part of it: 1.05 mm tines
+stem_y0, stem_y1 = s_y0 + 3.7, s_y0 + 9.7
+box("Switch slider plate", sx - hw, s_y0, Z_FLOOR, sx + hw, stem_y1 + 1.9, Z_FLOOR + 1.2, SLIDER, "new")
+box("Switch slider fork", sx - hw, s_y0, Z_FLOOR + 0.6, sx + hw, s_y0 + 3.2, board_top + 3.0, SLIDER)
 # Open at the top and towards the board, so the lever drops in as the board goes on.
 box("Switch slider fork gap", sx - gap_hw, s_y0 - 1, board_top + 0.2,
     sx + gap_hw, BOARD_Y1 + SWITCH_LEVER_OUT + 0.5, board_top + 4, SLIDER, "cut")
-box("Switch slider stem", sx - stem_hw, stem_y0, Z_COVER_BACK + 0.3, sx + stem_hw, stem_y1, Z_FLOOR + 0.01, SLIDER)
-step("solid.chamfer", name="Switch slider stem underside", body=SLIDER, distance=Z_FLOOR - Z_COVER_BACK - 0.4,
-     tangent_chain=False, edges=[[sx, stem_y0, Z_COVER_BACK + 0.3]])
+box("Switch slider stem", sx - hw, stem_y0, Z_COVER_BACK + 0.3, sx + hw, stem_y1, Z_FLOOR + 0.01, SLIDER)
 box("Switch slider groove", sx - 0.5, stem_y0 - 1, Z_COVER_BACK, sx + 0.5, stem_y1 + 1, Z_COVER_BACK + 1.1, SLIDER, "cut")
 step("appearance.assign", bodies=[SLIDER], color="#3b3f46")
-slot_hw = stem_hw + 0.2 + SWITCH_TRAVEL / 2
+slot_hw = hw + 0.2 + SWITCH_TRAVEL / 2
 box("Switch slot", sx - slot_hw, stem_y0 - 0.2, Z_COVER_BACK - 1, sx + slot_hw, stem_y1 + 0.2, Z_FLOOR + 1, B, "cut")
 assert sx + slot_hw + 1 <= BOARD_X1 - BOARD_RESET - 5, "switch slot runs into the reset press-tab"
 

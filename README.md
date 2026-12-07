@@ -204,14 +204,15 @@ needs a USB flash to recover.
 `hardware/build_backing.py` builds the back cover with
 [SolidCraft](https://github.com/tangency-labs/solidcraft): a cover for the A4
 FLYJOE oak frame upstream's backing fits. The frame's own MDF back and clips
-keep holding the panel stack; the lid has pegs for the driver board, a battery pocket, a seat for a USB-C panel
+keep holding the panel stack; the lid has posts the driver board screws to (with
+the M2 screws it comes with), a battery pocket, a seat for a USB-C panel
 socket, press-tabs over the board's side-push buttons, and a slider for its
 power switch. Every dimension is a number at the top of the script; it writes
 `backing.sc`, two `.3mf` halves and `backing.step`. Print in PETG, back face
 down, no supports.
 
-`backing-slider.3mf` is the power switch's slider. Print it standing on its
-flat end (the face with the open fork). Drop it into its slot from inside, set
+`backing-slider.3mf` is the power switch's slider. Print it lying on its
+side. Drop it into its slot from inside, set
 to match the switch (ON is towards the board's far end), before the board goes
 on its posts; the switch's lever then sits in its fork, and a fingernail in the
 groove on the back moves it.
