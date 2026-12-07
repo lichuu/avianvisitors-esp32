@@ -8,6 +8,7 @@
 // that tools/build_pack.py captures from upstream's frontend.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
@@ -32,6 +33,7 @@ struct Options {
   float opening = 0.95f;     // content height as a fraction of the panel
   float collageWidth = 0.9f; // collage width as a fraction of the opening
   float shiftDown = 0;       // moves the opening and everything in it down, in pixels
+  float shiftRight = 0;      // and to the right
 
   // Upstream's layout for its frame: an A4 frame whose mat has an A5 window.
   // Everything is drawn inside that window. The printed spacers centre the
@@ -42,6 +44,16 @@ struct Options {
     opening = 0.7071f;
     collageWidth = 0.66f;
     shiftDown = 25;
+  }
+
+  // The same layout in a mat window that was measured on alignScreen()'s
+  // rulers: its edges in panel pixels. The picture is centred in the window,
+  // and shrinks with a window smaller than A5 (148 x 210 mm, 892 x 1265 px).
+  void behindMat(int left, int right, int top, int bottom) {
+    behindA5Mat();
+    opening *= std::clamp(std::min((right - left) / 892.0f, (bottom - top) / 1265.0f), 0.6f, 1.0f);
+    shiftRight = (left + right - WIDTH) / 2.0f;
+    shiftDown = (top + bottom - HEIGHT) / 2.0f;
   }
 };
 
@@ -65,5 +77,12 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
 
 // Fills `frame` with the pack's setup instructions; false if the pack is damaged.
 bool setupScreen(const uint8_t *pack, uint8_t *frame);
+
+// Fills `frame` with two numbered rulers, one across the middle and one down
+// it, for finding where a mat's window sits over the panel: each edge of the
+// window crosses a ruler at a number. One ruler unit is RULER_UNIT pixels,
+// counted from the left and from the top. False if memory ran out.
+constexpr int RULER_UNIT = 10;
+bool alignScreen(const uint8_t *pack, uint8_t *frame);
 
 }  // namespace collage

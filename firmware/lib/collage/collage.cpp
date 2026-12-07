@@ -2,11 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#ifdef COLLAGE_DEBUG
-#include <cstdio>
-#endif
 #include <vector>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -705,6 +703,46 @@ bool setupScreen(const uint8_t *pack, uint8_t *frame) {
                                  reinterpret_cast<const char *>(blob(pack, 2)), bytes) == int(FRAME_BYTES);
 }
 
+bool alignScreen(const uint8_t *pack, uint8_t *frame) {
+  Canvas canvas{static_cast<uint16_t *>(malloc(size_t(WIDTH) * HEIGHT * 2))};
+  if (!canvas.px) return false;
+  const uint8_t white[3] = {255, 255, 255}, ink[3] = {0, 0, 0};
+  canvas.fill(white);
+  auto bar = [&](int x0, int y0, int x1, int y1) {
+    for (int y = std::max(y0, 0); y < std::min(y1, HEIGHT); y++) {
+      for (int x = std::max(x0, 0); x < std::min(x1, WIDTH); x++) canvas.px[y * WIDTH + x] = SOLID_INK;
+    }
+  };
+  const uint8_t *font = blob(pack, 4);
+  int lineH = get<uint16_t>(font + 6), midX = WIDTH / 2, midY = HEIGHT / 2;
+  bool ok = true;
+  char number[8];
+  // A tick every unit, a longer one every five, a number every ten. Numbers
+  // are left out where the two rulers cross.
+  auto tick = [](int unit) { return unit % 10 == 0 ? 30 : unit % 5 == 0 ? 20 : 10; };
+  bar(0, midY - 1, WIDTH, midY + 1);
+  for (int unit = 0; unit * RULER_UNIT <= WIDTH; unit++) {
+    int x = unit * RULER_UNIT;
+    bar(x - 1, midY - tick(unit), x + 1, midY);
+    if (unit % 10 || abs(x - midX) < 80 || x == 0 || x == WIDTH) continue;
+    snprintf(number, sizeof number, "%d", unit);
+    ok &= drawText(canvas, font, number, x, midY + 8, ink);
+  }
+  bar(midX - 1, 0, midX + 1, HEIGHT);
+  for (int unit = 0; unit * RULER_UNIT <= HEIGHT; unit++) {
+    int y = unit * RULER_UNIT;
+    bar(midX, y - 1, midX + tick(unit), y + 1);
+    if (unit % 10 || abs(y - midY) < 80 || y == 0 || y == HEIGHT) continue;
+    snprintf(number, sizeof number, "%d", unit);
+    ok &= drawText(canvas, font, number, midX + 62, y - lineH / 2, ink);
+  }
+  const char *lines[] = {"Each edge of the mat", "crosses a ruler. Type", "the four numbers into", "the setup page."};
+  for (int i = 0; i < 4; i++) ok &= drawText(canvas, font, lines[i], midX + 275, midY + 130 + i * (lineH + 6), ink);
+  if (ok) dither(canvas, 0, frame);
+  free(canvas.px);
+  return ok;
+}
+
 int render(const uint8_t *pack, const Bird *birds, int count, const Options &options, uint8_t *frame) {
   Header head(pack);
   std::vector<Tile> tiles;
@@ -767,10 +805,11 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
   }
   float collageW = (bounds.x1 - bounds.x0) * scale, collageH = (bounds.y1 - bounds.y0) * scale;
   float top = (HEIGHT - footerH - (titleH + gap + collageH)) / 2 + options.shiftDown;
-  float left = (WIDTH - collageW) / 2, collageTop = top + titleH + gap;
+  float middle = WIDTH / 2.0f + options.shiftRight;
+  float left = middle - collageW / 2, collageTop = top + titleH + gap;
   if (options.title) {
-    ok &= drawImage(canvas, title, (WIDTH - titleW) / 2, top, titleW, titleH);
-    solidify(canvas, (WIDTH - titleW) / 2, top, titleW, titleH, head.paper);
+    ok &= drawImage(canvas, title, middle - titleW / 2, top, titleW, titleH);
+    solidify(canvas, middle - titleW / 2, top, titleW, titleH, head.paper);
   }
   if (tiles.empty()) ok &= drawImage(canvas, empty, left, collageTop, collageW, collageH);
 
@@ -791,7 +830,7 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
   }
   if (footer) {
     int footerTop = int((HEIGHT + boxH) / 2 + options.shiftDown - footerH + FOOTER_GAP);
-    ok &= drawText(canvas, font, options.footer, WIDTH / 2.0f, footerTop, head.ink);
+    ok &= drawText(canvas, font, options.footer, middle, footerTop, head.ink);
   }
   if (ok) dither(canvas, options.saturation, frame);
   free(canvas.px);

@@ -11,6 +11,10 @@ struct Settings {
   bool names = true;
   bool eyebrow = true;  // the small "Avian Visitors" line above the headline
   bool mat = true;      // the frame has its A5 mat in; false draws to the panel's edges
+  // Where the mat's window sits over the panel, in pixels, read off the
+  // alignment rulers. All zero: not measured, so the window is taken to be
+  // where the printed spacers put it.
+  int matLeft = 0, matRight = 0, matTop = 0, matBottom = 0;
   String timezone = "auto";                    // "auto", or a POSIX TZ the owner chose
   int quietStart = 0, quietEnd = 0;            // local hours; equal = no quiet hours
   int pollMinutes = 30;
@@ -22,6 +26,18 @@ struct Settings {
   int redrawHour = 7;       // ONCE_A_DAY: the local hour
   bool upsideDown = false;
   bool verified = false;  // these Wi-Fi details have connected at least once
+
+  bool aligned() const { return matRight > matLeft; }
+
+  // Takes the four ruler readings (ruler units, as the owner types them).
+  // Anything that cannot be a mat's window clears the alignment.
+  void align(float left, float right, float top, float bottom) {
+    matLeft = lroundf(left * 10), matRight = lroundf(right * 10);
+    matTop = lroundf(top * 10), matBottom = lroundf(bottom * 10);
+    bool sane = matLeft >= 0 && matRight <= 1200 && matTop >= 0 && matBottom <= 1600 &&
+                matRight - matLeft >= 400 && matBottom - matTop >= 560;
+    if (!sane) matLeft = matRight = matTop = matBottom = 0;
+  }
 
   bool complete() const { return ssid.length() && (useStation ? station.length() : zip.length()); }
 
@@ -37,6 +53,10 @@ struct Settings {
     names = p.getBool("names", true);
     eyebrow = p.getBool("eyebrow", true);
     mat = p.getBool("mat", true);
+    matLeft = p.getInt("matLeft", 0);
+    matRight = p.getInt("matRight", 0);
+    matTop = p.getInt("matTop", 0);
+    matBottom = p.getInt("matBottom", 0);
     timezone = p.getString("timezone", timezone);
     quietStart = p.getInt("quietStart", 0);
     quietEnd = p.getInt("quietEnd", 0);
@@ -60,6 +80,10 @@ struct Settings {
     p.putBool("names", names);
     p.putBool("eyebrow", eyebrow);
     p.putBool("mat", mat);
+    p.putInt("matLeft", matLeft);
+    p.putInt("matRight", matRight);
+    p.putInt("matTop", matTop);
+    p.putInt("matBottom", matBottom);
     p.putString("timezone", timezone);
     p.putInt("quietStart", quietStart);
     p.putInt("quietEnd", quietEnd);

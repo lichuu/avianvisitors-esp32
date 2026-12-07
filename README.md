@@ -85,6 +85,14 @@ By default the picture is laid out as upstream's is, inside the A5 window of
 the mat in an A4 frame; "The frame has its mat in" under More options turns
 that off and draws to the panel's edges.
 
+If the picture sits off-centre in the mat's window, "Centre the picture in the
+mat" under More options lines it up. "Draw the rulers on the frame" puts a
+numbered ruler across the panel and another down it; read the number where
+each edge of the mat crosses a ruler (one unit is 10 px, 1.7 mm), type the
+four into the page and save. The collage is then centred in that window, and
+made smaller if the window is smaller than A5. Set "The picture is upside
+down" first: the rulers are drawn the way up the picture will be.
+
 The pack holds all 666 of upstream's illustrations at 320 px, their packing
 silhouettes, and every name label as upstream's frontend draws it, captured at
 three sizes. `tools/render_host.cpp` runs the board's renderer on a PC:
@@ -277,7 +285,8 @@ MDF back clamps the glass once it is closed. Their sizes come from the slack
 measured round the glass in one frame (`SLACK_DOWN`, `SLACK_ACROSS`): check
 yours. The
 picture area is not centred on the glass, so with the mat layout the firmware
-draws 25 px lower to centre the picture in the mat's window.
+draws 25 px lower to centre the picture in the mat's window. That is where
+the window should be; the setup page's rulers measure where it is.
 
 The frame hangs from the keyhole in the lid, so the lid is screwed to the
 frame rather than glued: four #4 x 3/4" flat-head (or M3 x 20 countersunk)

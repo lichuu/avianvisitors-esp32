@@ -18,6 +18,7 @@ constexpr char NETWORK[] = "Avian Frame";
 constexpr uint32_t IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 
 Settings fromForm(WebServer &form, Settings next) {
+  bool wasUpsideDown = next.upsideDown;
   String typed = form.arg("ssid2");
   typed.trim();
   next.ssid = typed.length() ? typed : form.arg("ssid");
@@ -42,6 +43,17 @@ Settings fromForm(WebServer &form, Settings next) {
   next.quietEnd = constrain(form.arg("quietEnd").toInt(), 0, 23);
   next.upsideDown = form.hasArg("upsideDown");
   next.mat = form.hasArg("mat");
+  Settings before = next;
+  next.align(form.arg("matLeft").toFloat(), form.arg("matRight").toFloat(), form.arg("matTop").toFloat(),
+             form.arg("matBottom").toFloat());
+  // The rulers were read with the picture the old way up. If it is being
+  // turned over and the readings were left alone, turn them over with it.
+  bool sameReadings = next.matLeft == before.matLeft && next.matRight == before.matRight &&
+                      next.matTop == before.matTop && next.matBottom == before.matBottom;
+  if (next.aligned() && sameReadings && next.upsideDown != wasUpsideDown) {
+    next.matLeft = 1200 - before.matRight, next.matRight = 1200 - before.matLeft;
+    next.matTop = 1600 - before.matBottom, next.matBottom = 1600 - before.matTop;
+  }
   next.verified = false;
   return next;
 }
@@ -126,9 +138,9 @@ static String findStations(const String &ssid, const String &password, const Str
   return text;
 }
 
-void runPortal(Settings &settings) {
+void runPortal(Settings &settings, const std::function<void()> &drawRulers) {
   String lookupSsid, lookupPassword, lookupZip, lookupCountry, lookupResult = "{\"state\":\"idle\"}";
-  bool lookupPending = false;
+  bool lookupPending = false, rulersPending = false;
   WiFi.mode(WIFI_AP_STA);
   std::vector<String> networks;
   int found = WiFi.scanNetworks();
@@ -186,6 +198,12 @@ void runPortal(Settings &settings) {
     lastVisit = millis();
     server.send(200, "application/json; charset=utf-8", lookupResult);
   });
+  // The panel takes half a minute to draw: answer first, draw in the loop below.
+  server.on("/rulers", HTTP_POST, [&] {
+    lastVisit = millis();
+    rulersPending = true;
+    server.send(202, "text/plain", "");
+  });
   server.on("/tile", HTTP_GET, [&] {
     lastVisit = millis();
     int z = server.arg("z").toInt(), x = server.arg("x").toInt(), y = server.arg("y").toInt();
@@ -207,6 +225,11 @@ void runPortal(Settings &settings) {
     if (lookupPending) {
       lookupPending = false;
       lookupResult = findStations(lookupSsid, lookupPassword, lookupZip, lookupCountry);
+      lastVisit = millis();
+    }
+    if (rulersPending) {
+      rulersPending = false;
+      drawRulers();
       lastVisit = millis();
     }
     if (saved) {

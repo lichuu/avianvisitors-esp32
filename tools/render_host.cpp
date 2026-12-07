@@ -1,6 +1,6 @@
 // Runs the board's collage renderer on a PC.
 //   g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/collage/collage.cpp -o render_host
-//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--setup] "Cyanocitta cristata=40" "Poecile atricapillus=25" ...
+//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--window=l,r,t,b] [--rulers] [--setup] "Cyanocitta cristata=40" "Poecile atricapillus=25" ...
 // frame.bin is what the panel would be sent; server/panel.py's unpack() turns it into a PNG.
 #include <cstdio>
 #include <cstdlib>
@@ -24,12 +24,18 @@ int main(int argc, char **argv) {
   collage::Options options;
   std::vector<std::string> names;
   std::vector<collage::Bird> birds;
-  bool setup = false;
+  bool setup = false, rulers = false;
   for (int i = 3; i < argc; i++) {
     if (!strcmp(argv[i], "--no-names")) options.names = false;
     else if (!strcmp(argv[i], "--no-eyebrow")) options.eyebrow = false;
     else if (!strcmp(argv[i], "--mat")) options.behindA5Mat();
     else if (!strcmp(argv[i], "--setup")) setup = true;
+    else if (!strcmp(argv[i], "--rulers")) rulers = true;
+    else if (!strncmp(argv[i], "--window=", 9)) {  // the mat window's edges, in ruler units
+      float at[4] = {0, 0, 0, 0};
+      sscanf(argv[i] + 9, "%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3]);
+      options.behindMat(at[0] * 10, at[1] * 10, at[2] * 10, at[3] * 10);
+    }
     else if (!strncmp(argv[i], "--seed=", 7)) options.seed = atoi(argv[i] + 7);
     else if (!strncmp(argv[i], "--footer=", 9)) options.footer = argv[i] + 9;
     else names.push_back(argv[i]);
@@ -43,7 +49,8 @@ int main(int argc, char **argv) {
   }
   std::vector<uint8_t> frame(collage::FRAME_BYTES);
   int drawn = 0;
-  if (setup) drawn = collage::setupScreen(pack.data(), frame.data()) ? 0 : -1;
+  if (rulers) drawn = collage::alignScreen(pack.data(), frame.data()) ? 0 : -1;
+  else if (setup) drawn = collage::setupScreen(pack.data(), frame.data()) ? 0 : -1;
   else drawn = collage::render(pack.data(), birds.data(), birds.size(), options, frame.data());
   if (drawn < 0) return fprintf(stderr, "render failed\n"), 1;
   f = fopen(argv[2], "wb");

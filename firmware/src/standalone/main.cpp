@@ -42,6 +42,7 @@ constexpr int HEAL_HOURS = 24;
 constexpr int64_t SILENT_FAILURE_SECONDS = 3 * 24 * 3600;
 constexpr time_t CLOCK_IS_SET = 1600000000;  // any time after 2020 came from the network
 constexpr char SETUP_SIGNATURE[] = "setup";
+constexpr char ALIGN_SIGNATURE[] = "align";
 // Bump when the drawing changes, so every frame redraws once after an update.
 constexpr int DRAWING_REVISION = 1;
 
@@ -224,6 +225,14 @@ bool show(uint8_t *frame, const String &signature) {
   return true;
 }
 
+// The rulers for lining the picture up with the mat: see collage::alignScreen.
+bool showRulers() {
+  uint8_t *frame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));
+  bool shown = frame && collage::alignScreen(pack, frame) && show(frame, ALIGN_SIGNATURE);
+  free(frame);
+  return shown;
+}
+
 void setupMode() {
   Preferences state;
   state.begin("state");
@@ -234,7 +243,7 @@ void setupMode() {
     if (frame && collage::setupScreen(pack, frame)) show(frame, SETUP_SIGNATURE);
     free(frame);
   }
-  runPortal(settings);  // restarts if the owner saves
+  runPortal(settings, [] { showRulers(); });  // restarts if the owner saves
 }
 
 // True if the picture should carry the "battery low" line. A frame on a cable
@@ -268,7 +277,8 @@ String signatureOf(const std::vector<Sighting> &birds) {
     hash = (hash ^ 0xFF) * 0x100000001B3ULL;
   };
   mix(String(DRAWING_REVISION) + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
-      (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-"));
+      (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-") +
+      (settings.aligned() ? String(settings.matLeft) + "," + settings.matRight + "," + settings.matTop + "," + settings.matBottom : String()));
   for (const String &part : parts) mix(part);
   char hex[17];
   snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(hash));
@@ -310,7 +320,11 @@ bool draw(const std::vector<Sighting> &birds, uint32_t seed, const String &foote
   collage::Options options;
   options.names = settings.names;
   options.eyebrow = settings.eyebrow;
-  if (settings.mat) options.behindA5Mat();
+  if (settings.mat && settings.aligned()) {
+    options.behindMat(settings.matLeft, settings.matRight, settings.matTop, settings.matBottom);
+  } else if (settings.mat) {
+    options.behindA5Mat();
+  }
   options.seed = seed;
   options.footer = footer.c_str();
   uint8_t *frame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));

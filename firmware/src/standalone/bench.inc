@@ -72,6 +72,11 @@ bool benchSet(const String &key, const String &value) {
   else if (key == "eyebrow") settings.eyebrow = on;
   else if (key == "mat") settings.mat = on;
   else if (key == "upsideDown") settings.upsideDown = on;
+  else if (key == "align") {  // left,right,top,bottom in ruler units; anything else clears it
+    float at[4] = {0, 0, 0, 0};
+    sscanf(value.c_str(), "%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3]);
+    settings.align(at[0], at[1], at[2], at[3]);
+  }
   else if (key == "quietStart") settings.quietStart = value.toInt();
   else if (key == "quietEnd") settings.quietEnd = value.toInt();
   else if (key == "pollMinutes") settings.pollMinutes = max(1L, value.toInt());
@@ -140,14 +145,14 @@ void benchNoteFirmware() {
       rest.trim();
       line = "";
       if (!command.length()) continue;
-      bool needsPack = command == "run" || command == "check" || command == "birds" || command == "setup";
+      bool needsPack = command == "run" || command == "check" || command == "birds" || command == "setup" || command == "rulers";
       const char *error = nullptr;
       if (needsPack && !pack) {
         error = "no asset pack in flash";
       } else if (command == "help") {
-        Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup");
+        Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup | rulers");
         Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | update [forget] | report | page | portal | clear | erase | sleep | reboot");
-        Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown");
+        Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown align (l,r,t,b)");
         Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
       } else if (command == "status") {
@@ -170,6 +175,8 @@ void benchNoteFirmware() {
         uint8_t *frame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));
         if (!frame || !collage::setupScreen(pack, frame) || !show(frame, SETUP_SIGNATURE)) error = "setup screen failed";
         free(frame);
+      } else if (command == "rulers") {
+        if (!showRulers()) error = "rulers failed";
       } else if (command == "shot") {
         if (!benchShot()) error = benchFrame ? "transfer stalled" : "nothing drawn yet";
       } else if (command == "panel") {
@@ -268,7 +275,7 @@ void benchNoteFirmware() {
         el133uf1::probe(Serial);
       } else if (command == "portal") {
         Serial.println("serving the setup page on the 'Avian Frame' network; restarts when saved");
-        runPortal(settings);
+        runPortal(settings, [] { showRulers(); });
       } else if (command == "clear" || command == "erase") {
         // 'clear' forgets what is on the glass; 'erase' forgets the owner's settings too.
         Preferences p;

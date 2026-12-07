@@ -232,9 +232,23 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
           "<label class=c style=margin-top:14px><input type=checkbox name=upsideDown" +
           String(s.upsideDown ? " checked" : "") + "> The picture is upside down</label>"
           "<label class=c><input type=checkbox name=mat" + String(s.mat ? " checked" : "") +
-          "> The frame has its mat in<small>Untick to draw right to the panel's edges.</small></label></details>";
+          "> The frame has its mat in<small>Untick to draw right to the panel's edges.</small></label>";
+  // The four ruler readings, in ruler units; empty until the owner has measured.
+  auto reading = [&](const char *label, const char *name, int pixels) {
+    return String("<label>") + label + "<input type=number step=0.5 min=0 max=160 name=" + name +
+           (s.aligned() ? " value=" + String(pixels / 10.0f, 1) : String()) + "></label>";
+  };
+  html += String("<p style=margin-bottom:6px><b>Centre the picture in the mat</b></p>") + "<small style=margin-bottom:10px>If the "
+          "picture sits off-centre in the mat's window, draw the rulers, then type in the number where each edge "
+          "of the mat crosses a ruler. Halves are fine. Empty all four to go back to the usual place.</small>"
+          "<button type=button id=rulers class=second>Draw the rulers on the frame</button><div class=row>" +
+          reading("Left", "matLeft", s.matLeft) + reading("Right", "matRight", s.matRight) + "</div><div class=row>" +
+          reading("Top", "matTop", s.matTop) + reading("Bottom", "matBottom", s.matBottom) + "</div></details>";
 
   html += "<button>Save and show my birds</button></form></main>";
   html += FPSTR(STATION_PICKER);
+  html += "<script>document.getElementById('rulers').onclick=function(){var b=this;b.disabled=true;"
+          "b.textContent='Drawing: about half a minute';fetch('/rulers',{method:'POST'});"
+          "setTimeout(function(){b.disabled=false;b.textContent='Draw the rulers on the frame'},40000)}</script>";
   return html;
 }
