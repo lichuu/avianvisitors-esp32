@@ -250,8 +250,13 @@ needs a USB flash to recover.
 
 `hardware/build_backing.py` builds the back cover with
 [SolidCraft](https://github.com/tangency-labs/solidcraft): a cover for the A4
-FLYJOE oak frame upstream's backing fits. The frame's own MDF back and clips
-keep holding the panel stack; the lid has posts the driver board screws to (with
+FLYJOE oak frame upstream's backing fits. The frame's own MDF back is left
+out, because the rivets of its clips and hangers bear on the back of the
+display: a 1 mm printed sheet (`backing-sheet-top.3mf`, `backing-sheet-bottom.3mf`)
+lies on the glass, smooth face down, and ribs on the lid reach into the recess
+and hold it there once the lid is screwed on. If the stack is a little loose
+in your frame, run a strip of tape along the ribs. The lid has posts the driver
+board screws to (with
 the M2 screws it comes with), a battery pocket, a seat for a USB-C panel
 socket, and press-tabs over the board's side-push buttons. Every dimension is
 a number at the top of the script; it writes `backing.sc`, two `.3mf` halves and
@@ -292,7 +297,7 @@ on the mat, one in each corner of the recess round the glass's corner. The
 glass stands on the taller bottom pair, either side of the ribbon; the top pair
 is a little short, so it goes in even where the recess is not square, and each
 piece has a narrow leg down the side that centres the glass across. The frame's
-MDF back clamps the glass once it is closed. Their sizes come from the slack
+sheet and the lid's ribs clamp the glass once the lid is on. Their sizes come from the slack
 measured round the glass in one frame (`SLACK_DOWN`, `SLACK_ACROSS`): check
 yours. The
 picture area is not centred on the glass, so with the mat layout the firmware

@@ -11,9 +11,9 @@
                                    # try the fit and a press-tab cheaply
 
 The cover is a lid over the back of an A4 FLYJOE oak frame (the one upstream's
-BirdPicBacking fits). The frame's own MDF back and clips keep holding the
-panel stack; the lid sits on the wood behind it and carries the driver board,
-the battery and a USB-C socket. Every dimension is a number in this
+BirdPicBacking fits). The frame's own MDF back is left out: a printed sheet
+lies on the glass and ribs on the lid hold the panel stack in. The lid sits on
+the wood and carries the driver board, the battery and a USB-C socket. Every dimension is a number in this
 file; change one and run it again.
 
 Axes: X across the frame and Y up it, seen from the front; Z = 0 is the ledge
@@ -37,7 +37,12 @@ FRAME_T = 15.0                       # front face to the back of the wood
 GROOVE_START, GROOVE_END, GROOVE_DEPTH = 9.3, 12.3, 3.0
 WOOD = 11.0                          # wood outside the recess: looks only
 FRONT_T = 1.6                        # plexiglass and mat together (1.5 to 1.75)
-MDF_T = 3.6                          # the frame's own back (calipers); its clips stand 2.6 mm above it
+# The frame's own MDF back is left out: its clips and hangers are riveted on,
+# and the rivets' tabs bear on the back of the display. A printed sheet lies on
+# the glass in its place and the cover's ribs hold it there.
+SHEET_T = 1.0                        # the sheet; its bed face, the smooth one, goes against the glass
+SHEET_GAP = 0.5                      # its clearance to the recess wall, each side
+RIB_T, RIB_IN = 2.0, 4.0             # the ribs' thickness, and how far inside the glass's edge they run
 
 # --- the panel (Seeed's T133A01 drawing) ---------------------------------------
 PANEL_W, PANEL_H, PANEL_T = 208.8, 284.7, 0.85
@@ -49,7 +54,7 @@ FPC_TAIL = 30.5                      # the ribbon's connector end
 # under it for the ribbon's fold; the firmware moves the picture down 25 px so
 # it is centred in the mat's window (collage.h, behindA5Mat).
 PANEL_UP = 0.0
-SPACER_T = 0.6                       # thinner than the glass, so the MDF still presses on the glass
+SPACER_T = 0.6                       # thinner than the glass, so the sheet still presses on the glass
 SPACER_GAP = 0.15                    # a side leg's clearance to the glass, and to the recess wall
 # The slack round the glass, measured in the frame with the glass pushed into
 # one corner. Up and down it is 13.5 mm at one side and 14.25 at the other (the
@@ -126,7 +131,7 @@ USB_X = 85.0                         # along the bottom edge, clear of the panel
 Z_FRAME_BACK = -REBATE_D
 Z_COVER_BACK = Z_FRAME_BACK - COVER_D
 Z_FLOOR = Z_COVER_BACK + WALL
-Z_MDF_BACK = -(FRONT_T + PANEL_T + MDF_T)
+Z_SHEET_BACK = -(FRONT_T + PANEL_T + SHEET_T)
 PANEL_Y0 = -PANEL_H / 2 + PANEL_UP
 # The board lies across the frame, ribbon socket edge down, its socket under the ribbon's tail.
 TAIL_X = -PANEL_W / 2 + FPC_X + FPC_TAIL / 2
@@ -135,8 +140,8 @@ BOARD_X0 = BOARD_X1 - BOARD_L
 BOARD_Y0 = PANEL_Y0 + 21.4                   # where the folded ribbon reaches, with slack
 BOARD_Y1 = BOARD_Y0 + BOARD_W                # the edge with the buttons
 BATT_X0, BATT_Y0 = -BATT_L / 2, BOARD_Y1 + 29.9
-# The parts and the plug must clear the MDF back.
-assert Z_FLOOR + BOARD_STANDOFF + BOARD_T + max(TALLEST_PART, PLUG_REACH) + 0.5 <= Z_MDF_BACK, "board parts hit the MDF"
+# The parts and the plug must clear the sheet on the glass.
+assert Z_FLOOR + BOARD_STANDOFF + BOARD_T + max(TALLEST_PART, PLUG_REACH) + 0.5 <= Z_SHEET_BACK, "board parts hit the sheet"
 # A screw's thread must stay out of the groove and inside the wood's edge.
 assert SCREW_Y - SCREW_D / 2 - REBATE_H / 2 >= GROOVE_DEPTH, "rim screws would cut into the groove"
 assert COVER_H / 2 - SCREW_Y - SCREW_D / 2 >= 3, "rim screws too near the frame's edge"
@@ -180,8 +185,6 @@ reference("Plexiglass and mat", -REBATE_W / 2 + 0.5, -REBATE_H / 2 + 0.5, -FRONT
 reference("Panel", -PANEL_W / 2, PANEL_Y0, -FRONT_T - PANEL_T, PANEL_W / 2, PANEL_Y0 + PANEL_H, -FRONT_T, "#8a8a88")
 reference("Picture area", -AA_W / 2, PANEL_Y0 + PANEL_H - AA_TOP - AA_H, -FRONT_T - 0.05,
           AA_W / 2, PANEL_Y0 + PANEL_H - AA_TOP, -FRONT_T, "#ecebdf")
-reference("MDF back", -REBATE_W / 2 + 0.5, -REBATE_H / 2 + 0.5, Z_MDF_BACK,
-          REBATE_W / 2 - 0.5, REBATE_H / 2 - 0.5, -FRONT_T - PANEL_T, "#7a5a3c")
 reference("Driver board", BOARD_X0, BOARD_Y0, Z_FLOOR + BOARD_STANDOFF,
           BOARD_X1, BOARD_Y1, Z_FLOOR + BOARD_STANDOFF + BOARD_T, "#1f5d3a")
 reference("Battery", BATT_X0, BATT_Y0, Z_FLOOR, BATT_X0 + BATT_L, BATT_Y0 + BATT_W, Z_FLOOR + BATT_T, "#b9bcc2")
@@ -201,10 +204,39 @@ step("solid.fillet", name="Round corners", body=B, radius=CORNER_R, tangent_chai
 step("solid.chamfer", name="Back edge chamfer", body=B, distance=CHAMFER, edges=[[0, -COVER_H / 2, Z_COVER_BACK]])
 box("Cavity", -REBATE_W / 2 + 2, -REBATE_H / 2 + 2, Z_FLOOR, REBATE_W / 2 - 2, REBATE_H / 2 - 2, Z_FRAME_BACK + 1, B, "cut")
 
-# Nothing on the cover reaches into the recess. The frame's own MDF back, with
-# its six swivel clips, holds the plexiglass, mat and panel; the clips and the
-# sawtooth hangers are riveted to that MDF and stand a few millimetres above
-# it, so the cover has to stay clear of the whole recess.
+# Ribs stand on the floor and reach into the recess, down to the sheet on the
+# glass: screwing the cover to the frame is what holds the plexiglass, mat and
+# panel in. They run just inside the glass's edge, down both sides and across
+# the top, and across the bottom corner beside the board; the ribbon folds up
+# through the middle of the bottom edge and the USB socket's body lies in the
+# other corner, so those stay clear. Nominally the ribs just touch the sheet.
+# A frame whose mat and plexiglass are thinner leaves the stack a little loose:
+# a strip of tape along the ribs takes that up.
+rib_x = PANEL_W / 2 - RIB_IN
+rib_y0, rib_y1 = PANEL_Y0 + 6, PANEL_Y0 + PANEL_H - RIB_IN
+for side in (1, -1):
+    xs = sorted((side * rib_x, side * (rib_x - RIB_T)))
+    box("Side rib", xs[0], rib_y0, Z_FLOOR, xs[1], rib_y1, Z_SHEET_BACK, B)
+box("Top rib", -rib_x, rib_y1 - RIB_T, Z_FLOOR, rib_x, rib_y1, Z_SHEET_BACK, B)
+box("Bottom rib", -rib_x, rib_y0, Z_FLOOR, BOARD_X0 + 0.0, rib_y0 + RIB_T, Z_SHEET_BACK, B)
+assert BOARD_Y0 - (rib_y0 + RIB_T) >= 5, "the bottom rib is too near the board"
+assert rib_x - RIB_T >= USB_X + USB_BODY_W / 2 + 0.5 + 1, "a side rib would cut into the USB socket's channel"
+assert rib_y0 >= USB_Y0 + USB_FLANGE_T + 0.4 + 1, "a side rib would cut into the USB socket's pocket"
+
+# The sheet: the size of the recess less a little, so it cannot slide off the
+# glass, with a bay in its bottom edge where the ribbon folds up. It prints in
+# two pieces, like the cover.
+SHEET = "Sheet"
+sheet_hw = (PANEL_W + SLACK_ACROSS) / 2 - SHEET_GAP
+sheet_hh = (PANEL_H + SLACK_DOWN) / 2 - SHEET_GAP
+box("Sheet", -sheet_hw, -sheet_hh, Z_SHEET_BACK, sheet_hw, sheet_hh, -FRONT_T - PANEL_T, SHEET, "new")
+step("solid.chamfer", name="Sheet corners", body=SHEET, distance=1.5, tangent_chain=False,
+     edges=[[sx * sheet_hw, sy * sheet_hh, Z_SHEET_BACK + SHEET_T / 2] for sx in (1, -1) for sy in (1, -1)])
+ribbon_left = -PANEL_W / 2 + FPC_X
+box("Ribbon bay", ribbon_left - 4, -sheet_hh - 1, Z_SHEET_BACK - 1, ribbon_left + FPC_W + 4, PANEL_Y0 + 12,
+    -FRONT_T - PANEL_T + 1, SHEET, "cut")
+assert BOARD_X0 <= ribbon_left - 4, "the bottom rib would press where the sheet has its bay"
+step("appearance.assign", bodies=[SHEET], color="#6b7078")
 
 # Driver board: a post under each of its four mounting holes, screwed into. The
 # pilot stops 0.5 mm short of the back face, which leaves room for an M2 x 5.
@@ -426,8 +458,8 @@ step("appearance.assign", bodies=[B], color="#3b3f46")
 # glass's corner, printed flat. The glass stands on the bottom two, which set
 # its height: half the up-and-down slack, less a little so the top two always
 # go in. The top two fit the side with the least slack, and leave up to a
-# millimetre over the glass at the other; the MDF back clamps the glass once it
-# is closed, so they only have to place it. Each has a narrow leg down the
+# millimetre over the glass at the other; the sheet and the cover's ribs clamp the
+# glass once the cover is on, so they only have to place it. Each has a narrow leg down the
 # side, which centres the glass across. A flat L turned over is its mirror
 # image, so the bottom two are one part and the top two another. The inside
 # corner is drilled out so the glass's corner never bears on plastic, and the
@@ -486,6 +518,9 @@ else:
     step("solid.split_body", name="Split for the print bed", body=B, plane={"origin": [0, SEAM_Y, 0], "normal": [0, 1, 0]})
     step("body.rename", body=B, name="Backing top")
     step("body.rename", body=B + " (1)", name="Backing bottom")
+    step("solid.split_body", name="Split the sheet", body=SHEET, plane={"origin": [0, SEAM_Y, 0], "normal": [0, 1, 0]})
+    step("body.rename", body=SHEET, name="Sheet top")
+    step("body.rename", body=SHEET + " (1)", name="Sheet bottom")
     if POWER_SLIDER:
         # Only the bottom half and its words differ from the plain cover.
         step("file.export_3mf", path="backing-bottom-slider.3mf", bodies=["Backing bottom"], quality="fine")
@@ -497,6 +532,8 @@ else:
         step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
         step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
         step("file.export_3mf", path="backing-spacers.3mf", bodies=SPACERS, quality="fine")
+        step("file.export_3mf", path="backing-sheet-top.3mf", bodies=["Sheet top"], quality="fine")
+        step("file.export_3mf", path="backing-sheet-bottom.3mf", bodies=["Sheet bottom"], quality="fine")
         step("file.export_3mf", path="backing-labels.3mf", bodies=[LABELS], quality="fine")
 
 name = (f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST
