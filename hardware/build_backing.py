@@ -462,11 +462,22 @@ box("USB flange pocket", USB_X - USB_FLANGE_W / 2 - 0.25, USB_Y0, USB_Z0 - 0.15,
 box("USB body channel", USB_X - USB_BODY_W / 2 - 0.5, USB_Y0 + USB_FLANGE_T, USB_Z0 - 0.15,
     USB_X + USB_BODY_W / 2 + 0.5, USB_Y0 + USB_LEN + 2, top, B, "cut")
 
-# Keyhole for a wall screw, and the four screws into the frame. The screw heads
+# A hanger for a wall screw, and the four screws into the frame. The screw heads
 # sink flush, so the back still lies flat on the wall; the countersink faces the
 # print bed and its 45-degree cone prints without support.
-cylinder("Keyhole head", 0, 118, Z_COVER_BACK - 1, Z_FLOOR + 1, 9, B, "cut")
-box("Keyhole slot", -2.3, 118, Z_COVER_BACK - 1, 2.3, 130, Z_FLOOR + 1, B, "cut")
+# The battery stands to one side, so the frame does not balance on its centre
+# line: by a rough sum of the weights it balances 5 to 8 mm towards the battery.
+# The wall screw's head goes in at the round hole and up, then along a rail
+# with six notches 4 mm apart; the frame hangs from whichever notch levels it.
+HANG_XS = [-4.0 + 4.0 * i for i in range(6)]
+hz0, hz1 = Z_COVER_BACK - 1, Z_FLOOR + 1
+entry = HANG_XS[2]
+cylinder("Keyhole head", entry, 118, hz0, hz1, 9, B, "cut")
+box("Keyhole slot", entry - 2.3, 118, hz0, entry + 2.3, 126, hz1, B, "cut")
+box("Hanger rail", HANG_XS[0] - 2.3, 125.4, hz0, HANG_XS[-1] + 2.3, 130, hz1, B, "cut")
+for x in HANG_XS:
+    cylinder("Hanger notch", x, 130, hz0, hz1, 4.6, B, "cut")
+assert 130 + 2.3 + 2.5 <= rib_y1 - RIB_T, "a wall screw's head would meet the top rib"
 for sx in (1, -1):
     for sy in (1, -1):
         x, y = sx * SCREW_X, sy * SCREW_Y

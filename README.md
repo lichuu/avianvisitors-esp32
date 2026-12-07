@@ -265,7 +265,9 @@ together at the seam: press them together on a table before the lid goes on.
 The battery stands beside the board with its lead end towards the board's
 battery socket (the lead is short), and the USB cable runs from the socket up
 past the board's switch end, across above the press-tabs and back down into
-the plug.
+the plug. With the battery to one side the frame does not balance on its
+centre line, so the wall screw hangs in a row of notches: use the one that
+levels it.
 
 The cover comes two ways. The plain one is closed over the board's power
 switch: set the switch to ON (away from the reset button) before the board goes
