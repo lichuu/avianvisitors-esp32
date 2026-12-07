@@ -226,9 +226,8 @@ for along in (BOARD_KEY1, BOARD_RESET):
 
 # Power switch slider, a separate print. Its knob fills a window in the back
 # and stays 0.2 mm inside the back face, because the frame hangs flat on the
-# wall. A fin stands across the middle of the knob with a pocket sunk each side
-# of it: a fingertip pressed on the fin settles into the pockets and pushes it
-# either way. Two tabs each side of the knob sit under a 45-degree lip inside
+# wall. A valley runs across the knob from side to side, open at both sides, so
+# a fingertip of any width settles into it and pushes against either slope. Two tabs each side of the knob sit under a 45-degree lip inside
 # the window, so pushing the knob cannot lift the slider off the lever. The fork
 # on top catches the lever as the board goes on; its lead-in steers the slider
 # onto it.
@@ -242,7 +241,7 @@ for along in (BOARD_KEY1, BOARD_RESET):
 # the slider goes in, and once it is on, the slider cannot get back to the notches.
 #
 # It prints standing on the knob's far end, with a 45-degree ramp under the
-# fork; the fin and the near end wall bridge between the knob's side rails.
+# fork; the valley's slopes are 35 degrees at their steepest, so they print as they stand.
 SLIDER = "Switch slider"
 lever_x = BOARD_X1 - BOARD_SWITCH                  # the lever, halfway through its travel
 board_top = Z_FLOOR + BOARD_STANDOFF + BOARD_T
@@ -250,7 +249,8 @@ T2 = SWITCH_TRAVEL / 2
 C = 0.2                                       # running clearance
 gap_hw = SWITCH_LEVER_W / 2 + C
 KNOB_L, KNOB_HW = 16.0, 6.0                   # along the travel; half its width between the tabs
-FIN_T, POCKET, RAIL = 2.0, 2.2, 1.0           # the fin's thickness, the pockets' depth, the rim left round them
+VALLEY, VALLEY_RIM = 2.2, 1.0                 # the valley's depth at its middle; the flat left at each end of the knob
+SIDE = 0.3                                    # the knob's clearance to the window each side: it must slide easily
 TAB, TAB_L = 0.8, 2.5                         # how far each tab stands out, and its length
 LIP = 0.8                                     # the lip's overhang, and its height
 INSERT = 3.2                                  # how far past OFF the slider goes in through the notches
@@ -270,10 +270,10 @@ win_x0 = k_x0 - on_reach
 s_x1 = min(lever_x + gap_hw + 2.0, reset_x - 3 - 0.3 - way_in)
 assert s_x1 - (lever_x + gap_hw) >= 1.5, "the fork's wall by the reset tab is too thin"
 post_edge = BOARD_Y1 - BOARD_HOLES[0][0] + 3  # the corner post reaches this far past the board's edge
-yc = BOARD_Y1 + 2.2 + KNOB_HW + TAB + C       # the window's centre line
+yc = BOARD_Y1 + 2.2 + KNOB_HW + TAB + SIDE    # the window's centre line
 lip_z0, lip_z1 = Z_FLOOR - 2 * LIP, Z_FLOOR - LIP
 
-box("Switch slider plate", k_x0, post_edge + 0.4, Z_FLOOR, s_x1, yc + KNOB_HW + C + 2.5,
+box("Switch slider plate", k_x0, post_edge + 0.4, Z_FLOOR, s_x1, yc + KNOB_HW + SIDE + 2.5,
     Z_FLOOR + CARRIAGE_T, SLIDER, "new")
 fork_top = board_top + 3.0
 fork_h = fork_top - (Z_FLOOR + CARRIAGE_T)
@@ -302,18 +302,19 @@ for tx0, tx1 in tabs:
         box("Switch slider tab", tx0, min(y_in, y_out), Z_COVER_BACK + 0.2, tx1, max(y_in, y_out), Z_FLOOR - 1.0, SLIDER)
         step("solid.chamfer", name="Switch slider tab bevel", body=SLIDER, distance=0.75, tangent_chain=False,
              edges=[[(tx0 + tx1) / 2, y_out, Z_FLOOR - 1.0]])
-# The finger pockets, one each side of the fin.
-fin_x = (k_x0 + k_x1) / 2
-for px0, px1 in ((k_x0 + RAIL, fin_x - FIN_T / 2), (fin_x + FIN_T / 2, k_x1 - RAIL)):
-    box("Switch slider pocket", px0, yc - KNOB_HW + RAIL, Z_COVER_BACK - 1,
-        px1, yc + KNOB_HW - RAIL, Z_COVER_BACK + 0.2 + POCKET, SLIDER, "cut")
-assert (KNOB_L - FIN_T) / 2 - RAIL >= 5 and 2 * (KNOB_HW - RAIL) >= 10, "the pockets are too small for a fingertip"
-assert Z_COVER_BACK + 0.2 + POCKET <= Z_FLOOR - 0.5, "the pockets cut through to the plate"
+# The valley: part of a cylinder lying across the knob.
+half = KNOB_L / 2 - VALLEY_RIM
+valley_r = (half ** 2 + VALLEY ** 2) / (2 * VALLEY)
+step("solid.cylinder", name="Switch slider valley", radius=valley_r, height=2 * (KNOB_HW + TAB) + 2,
+     base=[(k_x0 + k_x1) / 2, yc - KNOB_HW - TAB - 1, Z_COVER_BACK + 0.2 + VALLEY - valley_r], axis="Y",
+     operation="cut", targets=[SLIDER])
+assert half / valley_r <= 0.6, "the valley's slopes are too steep to print standing"
+assert Z_COVER_BACK + 0.2 + VALLEY <= Z_FLOOR - 0.5, "the valley cuts through to the plate"
 step("appearance.assign", bodies=[SLIDER], color="#3b3f46")
 
 # The window: wide below the lip, narrow through it, with a 45-degree slope
 # between (it prints face down, so the slope needs no support).
-w_hw, n_hw = KNOB_HW + TAB + C, KNOB_HW + C
+w_hw, n_hw = KNOB_HW + TAB + SIDE, KNOB_HW + SIDE
 box("Switch window", win_x0, yc - w_hw, Z_COVER_BACK - 1, win_x1, yc + w_hw, lip_z1, B, "cut")
 box("Switch window neck", win_x0, yc - n_hw, lip_z1 - 0.01, win_x1, yc + n_hw, Z_FLOOR + 1, B, "cut")
 for side in (-1, 1):

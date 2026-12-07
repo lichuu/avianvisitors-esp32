@@ -251,8 +251,8 @@ the switch's: towards ON the knob meets the window's end, and towards OFF a
 finger on the slider meets the end of the board. A hard push lands on those and
 not on the switch, and the slider cannot get back to the notches. The stops
 assume the switch travels 2.0 mm (`SWITCH_TRAVEL`). The knob sits just inside
-the back face, so the frame still hangs flat; a fingertip pressed on the fin
-across it settles into the pocket either side and moves it.
+the back face, so the frame still hangs flat; a fingertip settles into
+the valley across it and pushes against either slope.
 
 ON, OFF, REFRESH and RESET are sunk 0.6 mm into the back face, by the switch
 and under the pressing end of each tab. `backing-labels.3mf` is the letters, in
