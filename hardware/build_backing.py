@@ -552,7 +552,8 @@ else:
     step("body.rename", body=B, name="Backing top")
     step("body.rename", body=B + " (1)", name="Backing bottom")
     # Keys lock the halves together at the seam: a round-headed tongue on the
-    # top half drops into a socket in the bottom half, one through each side rim
+    # bottom half drops into a socket in the top half (that way round, the top
+    # half and its piece of the sheet still fit one print bed), one through each side rim
     # and two in the back wall. Each half is screwed to the frame at its far end
     # only, and the ribs are what hold the display in, so without the keys the
     # ends that meet could spring back; keyed, the cover is one piece screwed
@@ -562,10 +563,10 @@ else:
     KEY_GAP = 0.2
     keys = [(sx * rim_x, 2.2, 4.4, Z_FRAME_BACK) for sx in (1, -1)] + [(sx * 45.0, 4.0, 8.0, Z_FLOOR) for sx in (1, -1)]
     for x, neck, head, z1 in keys:
-        y_head = SEAM_Y - head / 2 - 1.5
-        for body, gap, op in (("Backing bottom", KEY_GAP, "cut"), ("Backing top", 0.0, "join")):
+        y_head = SEAM_Y + head / 2 + 1.5
+        for body, gap, op in (("Backing top", KEY_GAP, "cut"), ("Backing bottom", 0.0, "join")):
             za, zb = (Z_COVER_BACK - 1, z1 + 1) if op == "cut" else (Z_COVER_BACK, z1)
-            box("Seam key neck", x - neck / 2 - gap, y_head, za, x + neck / 2 + gap, SEAM_Y + 0.5, zb, body, op)
+            box("Seam key neck", x - neck / 2 - gap, SEAM_Y - 0.5, za, x + neck / 2 + gap, y_head, zb, body, op)
             cylinder("Seam key head", x, y_head, za, zb, head + 2 * gap, body, op)
     step("solid.split_body", name="Split the sheet", body=SHEET, plane={"origin": [0, SEAM_Y, 0], "normal": [0, 1, 0]})
     step("body.rename", body=SHEET, name="Sheet top")
