@@ -314,7 +314,8 @@ the high nibble. `GET /firmware.bin` returns the published build.
 
 ## License
 
-AvianVisitors and its artwork are CC-BY-NC-SA-4.0; the container fetches them
+This port is CC-BY-NC-SA-4.0, as AvianVisitors and its artwork are: see
+[LICENSE](LICENSE). The container fetches them
 at build time, and the asset pack is derived from that artwork, so the same
 terms apply to it. The panel init sequence follows Seeed_GFX's T133A01
 driver. `stb_image.h` is public domain.
