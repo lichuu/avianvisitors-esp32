@@ -234,12 +234,19 @@ needs a USB flash to recover.
 FLYJOE oak frame upstream's backing fits. The frame's own MDF back and clips
 keep holding the panel stack; the lid has posts the driver board screws to (with
 the M2 screws it comes with), a battery pocket, a seat for a USB-C panel
-socket, press-tabs over the board's side-push buttons, and a slider for its
-power switch. Every dimension is a number at the top of the script; it writes
-`backing.sc`, two `.3mf` halves and `backing.step`. Print in PETG, back face
-down, no supports.
+socket, and press-tabs over the board's side-push buttons. Every dimension is
+a number at the top of the script; it writes `backing.sc`, two `.3mf` halves and
+`backing.step`. Print in PETG, back face down, no supports.
 
-`backing-slider.3mf` is the power switch's slider. Print it standing on the
+The cover comes two ways. The plain one is closed over the board's power
+switch: set the switch to ON (away from the reset button) before the board goes
+in, and unplug the battery to turn the frame off. `build_backing.py --slider`
+builds the other, with a printed slider in the back that works the switch:
+print `backing-bottom-slider.3mf` in place of `backing-bottom.3mf`, with
+`backing-labels-slider.3mf` for its words. The slider has been fitted on a
+test piece but not yet tried on a switch with its lever whole.
+
+`backing-slider.3mf` is that slider. Print it standing on the
 knob's far end (the end away from the fork), no supports. From inside, lower
 its knob into the end of its window nearest the reset tab, where the tabs pass
 notches in the lip, and slide it away from the tab. Set the board's switch to
@@ -254,8 +261,8 @@ assume the switch travels 2.0 mm (`SWITCH_TRAVEL`). The knob sits just inside
 the back face, so the frame still hangs flat; a fingertip settles into
 the valley across it and pushes against either slope.
 
-ON, OFF, REFRESH and RESET are sunk 0.6 mm into the back face, by the switch
-and under the pressing end of each tab. `backing-labels.3mf` is the letters, in
+REFRESH and RESET are sunk 0.6 mm into the back face, under the pressing end
+of each tab (and ON and OFF by the slider, on the cover that has one). `backing-labels.3mf` is the letters, in
 place: for lettering in a second colour, load it together with
 `backing-bottom.3mf` as one object with two parts and give it the other
 filament. Without it the words print as hollows.

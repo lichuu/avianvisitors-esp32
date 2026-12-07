@@ -2,6 +2,8 @@
 """Build the printed back cover for the frame with SolidCraft.
 
   hardware/build_backing.py        # writes backing.sc, backing-*.3mf, backing.step
+  hardware/build_backing.py --slider   # the cover with a power switch slider:
+                                   # backing-with-slider.sc, backing-*-slider.3mf, backing-slider.*
   hardware/build_backing.py --test=board|switch|usb   # backing-test-*.3mf: the board
                                    # area, its switch end, or the USB corner, for a fit print
                                    # (board and switch: with their words, -labels.3mf)
@@ -93,6 +95,11 @@ BOARD_SCREW_PILOT = 1.7
 # tall) has a lever 1.5 mm wide standing 1.78 mm past the button edge, sliding
 # along it; ON is towards the board's far end.
 SWITCH_LEVER_W, SWITCH_LEVER_OUT = 1.5, 1.78
+# The cover comes two ways. Plain: the back is closed over the switch, which
+# stays at ON (a board whose lever has broken off, or a frame that needs no
+# switch). With --slider: a printed slider in a window works the switch, with ON
+# and OFF beside it; that build's files end in -slider.
+POWER_SLIDER = "--slider" in sys.argv or "--test=switch" in sys.argv
 # The board file does not give the lever's travel. The same switch from another
 # maker (MSS22D18) lists 2.0 +/- 0.2 mm.
 SWITCH_TRAVEL = 2.0
@@ -243,6 +250,7 @@ for along in (BOARD_KEY1, BOARD_RESET):
 # It prints standing on the knob's far end, with a 45-degree ramp under the
 # fork; the valley's slopes are 35 degrees at their steepest, so they print as they stand.
 SLIDER = "Switch slider"
+before_slider = len(steps)
 lever_x = BOARD_X1 - BOARD_SWITCH                  # the lever, halfway through its travel
 board_top = Z_FLOOR + BOARD_STANDOFF + BOARD_T
 T2 = SWITCH_TRAVEL / 2
@@ -334,18 +342,22 @@ assert yc - w_hw - post_edge >= 1.5, "the window runs into the corner post"
 assert CARRIAGE_T - BOARD_STANDOFF >= 0.25, "the fork and the stop would hit the corner post"
 assert s_x1 + off_reach <= reset_x - 5 - 1, "in use the slider's plate reaches the reset tab's slot"
 
-# Words sunk into the back face: ON and OFF over the switch's window, and one
-# under the pressing end of each tab. A second body fills the letters, to print
+if not POWER_SLIDER:
+    del steps[before_slider:]                 # the numbers above still place the words below
+
+# Words sunk into the back face: ON and OFF over the switch's window (when it
+# has one), and one under the pressing end of each tab. A second body fills the letters, to print
 # in another colour; left out, they print as hollows. The sketch looks at the
 # back, so its x runs towards -X.
 LABELS = "Labels"
 LABEL_D = 0.6                                 # three layers deep, so the white hides the black
 SWITCH_LABEL_H, TAB_LABEL_H = 4.0, 3.2        # the capitals' heights
 tab_label_y = BOARD_Y1 + 0.3 - 1 - 1.5 - TAB_LABEL_H  # 1.5 mm below the slot round a tab's end
-WORDS = (("ON", win_x0 + 4.2, yc + w_hw + 2.0, SWITCH_LABEL_H),
-         ("OFF", win_x1 - 5.2, yc + w_hw + 2.0, SWITCH_LABEL_H),
-         ("REFRESH", BOARD_X1 - BOARD_KEY1, tab_label_y, TAB_LABEL_H),   # KEY1: a press checks for birds
-         ("RESET", reset_x, tab_label_y, TAB_LABEL_H))
+WORDS = [("REFRESH", BOARD_X1 - BOARD_KEY1, tab_label_y, TAB_LABEL_H),   # KEY1: a press checks for birds
+         ("RESET", reset_x, tab_label_y, TAB_LABEL_H)]
+if POWER_SLIDER:
+    WORDS += [("ON", win_x0 + 4.2, yc + w_hw + 2.0, SWITCH_LABEL_H),
+              ("OFF", win_x1 - 5.2, yc + w_hw + 2.0, SWITCH_LABEL_H)]
 # SolidCraft's built-in face is Liberation Sans regular; the bold prints better at
 # this size, on a machine that has its file.
 try:
@@ -448,7 +460,8 @@ elif TEST_PART == "switch":
         box("Switch test", BOARD_X0 - 12, BOARD_Y0 - 6, Z_COVER_BACK - 1, BOARD_X1 - BOARD_RESET + 9.5, BOARD_Y1 + 26.5, 1, body, "intersect")
     step("file.export_3mf", path="backing-test-switch.3mf", bodies=[B], quality="fine")
     step("file.export_3mf", path="backing-test-switch-labels.3mf", bodies=[LABELS], quality="fine")
-    step("file.export_3mf", path="backing-slider.3mf", bodies=[SLIDER], quality="fine")
+    if POWER_SLIDER:
+        step("file.export_3mf", path="backing-slider.3mf", bodies=[SLIDER], quality="fine")
 elif TEST_PART == "usb":
     box("USB test", USB_X - 20, -COVER_H / 2 - 1, Z_COVER_BACK - 1, USB_X + 20, USB_Y0 + USB_LEN + 6, 1, B, "intersect")
     step("file.export_3mf", path="backing-test-usb.3mf", bodies=[B], quality="fine")
@@ -461,14 +474,21 @@ else:
     step("solid.split_body", name="Split for the print bed", body=B, plane={"origin": [0, SEAM_Y, 0], "normal": [0, 1, 0]})
     step("body.rename", body=B, name="Backing top")
     step("body.rename", body=B + " (1)", name="Backing bottom")
-    step("file.export_3mf", path="backing-top.3mf", bodies=["Backing top"], quality="fine")
-    step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
-    step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
-    step("file.export_3mf", path="backing-spacers.3mf", bodies=SPACERS, quality="fine")
-    step("file.export_3mf", path="backing-labels.3mf", bodies=[LABELS], quality="fine")
-    step("file.export_3mf", path="backing-slider.3mf", bodies=[SLIDER], quality="fine")
+    if POWER_SLIDER:
+        # Only the bottom half and its words differ from the plain cover.
+        step("file.export_3mf", path="backing-bottom-slider.3mf", bodies=["Backing bottom"], quality="fine")
+        step("file.export_step", path="backing-slider.step", bodies=["Backing top", "Backing bottom"])
+        step("file.export_3mf", path="backing-labels-slider.3mf", bodies=[LABELS], quality="fine")
+        step("file.export_3mf", path="backing-slider.3mf", bodies=[SLIDER], quality="fine")
+    else:
+        step("file.export_3mf", path="backing-top.3mf", bodies=["Backing top"], quality="fine")
+        step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
+        step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
+        step("file.export_3mf", path="backing-spacers.3mf", bodies=SPACERS, quality="fine")
+        step("file.export_3mf", path="backing-labels.3mf", bodies=[LABELS], quality="fine")
 
-name = f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST else "backing"
+name = (f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST
+        else "backing-with-slider" if POWER_SLIDER else "backing")
 script = os.path.join(HERE, name + ".script.json")
 with open(script, "w") as f:
     json.dump({"commands": steps}, f, indent=1)
