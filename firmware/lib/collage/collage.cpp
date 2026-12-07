@@ -759,7 +759,7 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
     scale = std::min(roomW / (bounds.x1 - bounds.x0), roomH / (bounds.y1 - bounds.y0));
   }
   float collageW = (bounds.x1 - bounds.x0) * scale, collageH = (bounds.y1 - bounds.y0) * scale;
-  float top = (HEIGHT - footerH - (titleH + gap + collageH)) / 2;
+  float top = (HEIGHT - footerH - (titleH + gap + collageH)) / 2 + options.shiftDown;
   float left = (WIDTH - collageW) / 2, collageTop = top + titleH + gap;
   if (options.title) {
     ok &= drawImage(canvas, title, (WIDTH - titleW) / 2, top, titleW, titleH);
@@ -782,7 +782,10 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
     ok &= drawLabel(canvas, LabelRecord(t.label), x, y, (t.labelBox.x1 - t.labelBox.x0) * scale,
                     (t.labelBox.y1 - t.labelBox.y0) * scale, head.ink);
   }
-  if (footer) ok &= drawText(canvas, font, options.footer, WIDTH / 2.0f, int((HEIGHT + boxH) / 2 - footerH + FOOTER_GAP), head.ink);
+  if (footer) {
+    int footerTop = int((HEIGHT + boxH) / 2 + options.shiftDown - footerH + FOOTER_GAP);
+    ok &= drawText(canvas, font, options.footer, WIDTH / 2.0f, footerTop, head.ink);
+  }
   if (ok) dither(canvas, options.saturation, frame);
   free(canvas.px);
   return ok ? drawn : -1;

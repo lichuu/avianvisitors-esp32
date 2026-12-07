@@ -209,6 +209,13 @@ socket, and press-tabs over the board's side-push buttons. Every dimension is
 a number at the top of the script; it writes `backing.sc`, two `.3mf` halves
 and `backing.step`. Print in PETG, back face down, no supports.
 
+The bare panel is smaller than the recess (upstream's Inky sits on a board the
+size of it), so `backing-spacers.3mf` has five 0.6 mm strips that lie on the
+mat round the glass and hold it centred: a bar along the top, one down each
+side, and a block in each bottom corner, either side of the ribbon. The
+picture area is not centred on the glass, so with the mat layout the firmware
+draws 25 px lower to centre the picture in the mat's window.
+
 The frame hangs from the keyhole in the lid, so the lid is screwed to the
 frame rather than glued: four #4 x 3/4" flat-head (or M3 x 20 countersunk)
 wood screws, two through each half along the top and bottom edges, where the

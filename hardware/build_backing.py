@@ -41,8 +41,14 @@ PANEL_W, PANEL_H, PANEL_T = 208.8, 284.7, 0.85
 AA_W, AA_H, AA_TOP = 202.8, 270.4, 3.0   # picture area; 3 mm border at the top and sides
 FPC_X, FPC_W, FPC_LEN = 40.24, 134.0, 29.75  # ribbon: start from the left edge, width (approx), length
 FPC_TAIL = 30.5                      # the ribbon's connector end
-# The panel sits at the top of the recess so the ribbon has room to fold at the bottom.
-PANEL_UP = (REBATE_H - PANEL_H) / 2 - 0.5
+# The glass is centred in the recess by printed spacers (a bare panel rattles
+# where upstream's Inky has a board the size of the recess). That leaves 6.9 mm
+# under it for the ribbon's fold; the firmware moves the picture down 25 px so
+# it is centred in the mat's window (collage.h, behindA5Mat).
+PANEL_UP = 0.0
+SPACER_T = 0.6                       # thinner than the glass, so the MDF still presses on the glass
+SPACER_GAP = 0.25                    # each side: spacer to glass, spacer to recess wall
+SPACER_CORNER = 25.0                 # the bottom spacers run this far in from each corner, clear of the ribbon
 
 # --- the cover (outline and depths from upstream's BirdPicBacking) ---------------
 COVER_W, COVER_H, COVER_D = 231.0, 317.6, 10.0
@@ -245,6 +251,26 @@ for sx in (1, -1):
              tangent_chain=False, edges=[[x + SCREW_HOLE / 2, y, Z_COVER_BACK]])
 
 step("appearance.assign", bodies=[B], color="#3b3f46")
+
+# Spacers: thin strips laid on the mat round the glass, filling the recess so
+# the glass stays centred. Modelled where they sit; printed flat.
+g, gx0, gx1 = SPACER_GAP, -PANEL_W / 2, PANEL_W / 2
+gy0, gy1 = PANEL_Y0, PANEL_Y0 + PANEL_H
+rx, ry = REBATE_W / 2, REBATE_H / 2
+z0, z1 = -FRONT_T - SPACER_T, -FRONT_T
+ribbon_x0 = gx0 + FPC_X
+assert gx0 + SPACER_CORNER < ribbon_x0 - 5 and gx1 - SPACER_CORNER > ribbon_x0 + FPC_W + 5, "bottom spacers would touch the ribbon"
+SPACERS = {
+    "Spacer top": (-rx + g, gy1 + g, rx - g, ry - g),
+    "Spacer left": (-rx + g, -100, gx0 - g, 100),
+    "Spacer right": (gx1 + g, -100, rx - g, 100),
+    "Spacer bottom left": (-rx + g, -ry + g, gx0 + SPACER_CORNER, gy0 - g),
+    "Spacer bottom right": (gx1 - SPACER_CORNER, -ry + g, rx - g, gy0 - g),
+}
+for name, (x0, y0, x1, y1) in SPACERS.items():
+    box(name, x0, y0, z0, x1, y1, z1, name, "new")
+step("appearance.assign", bodies=list(SPACERS), color="#3b3f46")
+
 TEST = "--test" in sys.argv
 # --test=board: the floor under the driver board (posts, press-tabs, switch window,
 # plug pocket); --test=usb: the bottom edge round the USB-C socket.
@@ -267,6 +293,7 @@ else:
     step("file.export_3mf", path="backing-top.3mf", bodies=["Backing top"], quality="fine")
     step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
     step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
+    step("file.export_3mf", path="backing-spacers.3mf", bodies=list(SPACERS), quality="fine")
 
 name = f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST else "backing"
 script = os.path.join(HERE, name + ".script.json")

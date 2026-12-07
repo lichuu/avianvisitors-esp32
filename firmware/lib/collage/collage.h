@@ -31,12 +31,17 @@ struct Options {
   float saturation = 0.6f;   // ink saturation, as upstream's `saturation`
   float opening = 0.95f;     // content height as a fraction of the panel
   float collageWidth = 0.9f; // collage width as a fraction of the opening
+  float shiftDown = 0;       // moves the opening and everything in it down, in pixels
 
   // Upstream's layout for its frame: an A4 frame whose mat has an A5 window.
-  // Everything is drawn inside that window.
+  // Everything is drawn inside that window. The printed spacers centre the
+  // glass in the frame, but the picture area is not centred on the glass (a
+  // 3 mm border at the top, 11.3 mm at the ribbon), so the window's middle is
+  // 4.15 mm, 25 pixels, below the picture's.
   void behindA5Mat() {
     opening = 0.7071f;
     collageWidth = 0.66f;
+    shiftDown = 25;
   }
 };
 
