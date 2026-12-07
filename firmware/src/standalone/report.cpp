@@ -60,13 +60,14 @@ bool enabled() { return false; }
 void outcome(const String &what) { lastOutcome = what; }
 
 bool firmwareChanged() {
+  // Hashing the firmware reads all of it from flash: not worth doing on every
+  // wake of a frame that reports to nobody.
+  if (!enabled()) return false;
   Preferences note;
-  note.begin("report");
-  String now = ESP.getSketchMD5();
+  note.begin("report", true);
   previousFirmware = note.getString("md5", "");
-  changed = previousFirmware != now;
-  if (changed) note.putString("md5", now);
   note.end();
+  changed = previousFirmware != ESP.getSketchMD5();
   return changed;
 }
 
@@ -134,6 +135,14 @@ bool send(const char *event) {
     http.end();
   }
   Serial.printf("report: %s sent, server said %d\n", event, code);
+  // The new firmware is noted only once a report has said so: a first boot
+  // that could not get through tries again on the next wake.
+  if (code == 200 && changed) {
+    Preferences note;
+    note.begin("report");
+    note.putString("md5", ESP.getSketchMD5());
+    note.end();
+  }
   return code == 200;
 #endif
 }

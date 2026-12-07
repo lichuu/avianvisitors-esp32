@@ -427,7 +427,7 @@ class Handler(BaseHTTPRequestHandler):
         upload = self.path == "/api/firmware"
         if kind != ("application/octet-stream" if upload else "application/json"):
             return self._json(415, {"error": "unsupported content type"})
-        length = int(self.headers.get("Content-Length") or 0)
+        length = self._length()
         if not 0 < length <= (MAX_FIRMWARE if upload else 65536):
             return self._json(400, {"error": "bad request body"})
         body = self.rfile.read(length)
@@ -452,11 +452,18 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, settings.form(frame.cfg))
 
 
+    def _length(self):
+        """The body's declared length; 0, which no caller accepts, if it is not a number."""
+        try:
+            return int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return 0
+
     def _report(self):
         self.close_connection = True  # an early error leaves the body unread
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
             return self._json(415, {"error": "unsupported content type"})
-        length = int(self.headers.get("Content-Length") or 0)
+        length = self._length()
         if not 0 < length <= reports.MAX_BODY:
             return self._json(400, {"error": "bad request body"})
         try:

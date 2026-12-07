@@ -87,7 +87,7 @@ TALLEST_PART = 5.9                   # off the board's parts side
 # off the parts side (hard to measure), further than any part.
 PLUG_REACH = 6.9
 # The board's 2.5 mm holes take the M2 machine screws it comes with; they cut
-# their own thread in the posts. Any length up to 6 mm.
+# their own thread in the posts. 5 mm long or shorter.
 BOARD_SCREW_PILOT = 1.7
 # The power switch (SW1 in Seeed's board file: an MK-22D18 side-toggle, body 3.2
 # tall) has a lever 1.5 mm wide standing 1.78 mm past the button edge, sliding
@@ -195,12 +195,12 @@ box("Cavity", -REBATE_W / 2 + 2, -REBATE_H / 2 + 2, Z_FLOOR, REBATE_W / 2 - 2, R
 # it, so the cover has to stay clear of the whole recess.
 
 # Driver board: a post under each of its four mounting holes, screwed into. The
-# pilot stops 0.5 mm short of the back face, room for an M2 x 6.
+# pilot stops 0.5 mm short of the back face, which leaves room for an M2 x 5.
 for across, along in BOARD_HOLES:
     x, y = BOARD_X1 - along, BOARD_Y1 - across
     cylinder("Board standoff", x, y, Z_FLOOR, Z_FLOOR + BOARD_STANDOFF, 6, B)
     cylinder("Board screw pilot", x, y, Z_COVER_BACK + 0.5, Z_FLOOR + BOARD_STANDOFF + 1, BOARD_SCREW_PILOT, B, "cut")
-assert Z_FLOOR + BOARD_STANDOFF - (Z_COVER_BACK + 0.5) + BOARD_T >= 6, "an M2 x 6 would reach the back face"
+assert Z_FLOOR + BOARD_STANDOFF - (Z_COVER_BACK + 0.5) + BOARD_T >= 5 + 1, "an M2 x 5 would bottom in its post"
 # Press-tabs: the buttons push sideways, so each gets a tongue cut into the back
 # wall with a 45-degree wedge inside. Pressing the tongue into the back drives
 # the wedge up past the plunger and pushes it in.
@@ -244,7 +244,7 @@ for along in (BOARD_KEY1, BOARD_RESET):
 # It prints standing on the knob's far end, with a 45-degree ramp under the
 # fork; the fin and the near end wall bridge between the knob's side rails.
 SLIDER = "Switch slider"
-sx = BOARD_X1 - BOARD_SWITCH                  # the lever, halfway through its travel
+lever_x = BOARD_X1 - BOARD_SWITCH                  # the lever, halfway through its travel
 board_top = Z_FLOOR + BOARD_STANDOFF + BOARD_T
 T2 = SWITCH_TRAVEL / 2
 C = 0.2                                       # running clearance
@@ -267,8 +267,8 @@ k_x1 = win_x1 - C - way_in                    # the knob, mid-travel
 k_x0 = k_x1 - KNOB_L
 win_x0 = k_x0 - on_reach
 # The fork's end towards the reset tab: on its way in it stops short of the tab's wedge.
-s_x1 = min(sx + gap_hw + 2.0, reset_x - 3 - 0.3 - way_in)
-assert s_x1 - (sx + gap_hw) >= 1.5, "the fork's wall by the reset tab is too thin"
+s_x1 = min(lever_x + gap_hw + 2.0, reset_x - 3 - 0.3 - way_in)
+assert s_x1 - (lever_x + gap_hw) >= 1.5, "the fork's wall by the reset tab is too thin"
 post_edge = BOARD_Y1 - BOARD_HOLES[0][0] + 3  # the corner post reaches this far past the board's edge
 yc = BOARD_Y1 + 2.2 + KNOB_HW + TAB + C       # the window's centre line
 lip_z0, lip_z1 = Z_FLOOR - 2 * LIP, Z_FLOOR - LIP
@@ -277,16 +277,16 @@ box("Switch slider plate", k_x0, post_edge + 0.4, Z_FLOOR, s_x1, yc + KNOB_HW + 
     Z_FLOOR + CARRIAGE_T, SLIDER, "new")
 fork_top = board_top + 3.0
 fork_h = fork_top - (Z_FLOOR + CARRIAGE_T)
-fork_x0 = sx - gap_hw - 2.0
+fork_x0 = lever_x - gap_hw - 2.0
 fork_y0, fork_y1 = BOARD_Y1 + 0.3, BOARD_Y1 + SWITCH_LEVER_OUT + 0.5 + 2.0
 box("Switch slider fork", fork_x0 - fork_h, fork_y0, Z_FLOOR + CARRIAGE_T, s_x1, fork_y1, fork_top, SLIDER)
 step("solid.chamfer", name="Switch slider fork ramp", body=SLIDER, distance=fork_h - 0.01, tangent_chain=False,
      edges=[[fork_x0 - fork_h, (fork_y0 + fork_y1) / 2, fork_top]])
 # Open at the top and towards the board, so the lever drops in as the board goes on.
-box("Switch slider fork gap", sx - gap_hw, BOARD_Y1 - 1, board_top + 0.2,
-    sx + gap_hw, BOARD_Y1 + SWITCH_LEVER_OUT + 0.5, fork_top + 1, SLIDER, "cut")
+box("Switch slider fork gap", lever_x - gap_hw, BOARD_Y1 - 1, board_top + 0.2,
+    lever_x + gap_hw, BOARD_Y1 + SWITCH_LEVER_OUT + 0.5, fork_top + 1, SLIDER, "cut")
 step("solid.chamfer", name="Switch slider lead-in", body=SLIDER, distance=0.8, tangent_chain=False,
-     edges=[[x, BOARD_Y1 + 1.3, fork_top] for x in (sx - gap_hw, sx + gap_hw)])
+     edges=[[x, BOARD_Y1 + 1.3, fork_top] for x in (lever_x - gap_hw, lever_x + gap_hw)])
 # The OFF stop: it stands past the board's far end, above the corner post, and
 # meets the end of the board.
 STOP_LAP = 3.0                                # how much of the board's end it faces

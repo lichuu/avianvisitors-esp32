@@ -17,9 +17,9 @@ bool enabled();
 // The next report carries it.
 void outcome(const String &what);
 
-// Whether the running firmware differs from the one that booted last time
-// (true on the first boot after an update, or after a flash over USB).
-// Call once at boot.
+// Whether the running firmware differs from the one last reported (true from
+// the first boot after an update, or after a flash over USB, until a report
+// gets through). Always false in a build without REPORT_URL. Call once at boot.
 bool firmwareChanged();
 
 // Post a report now, if Wi-Fi is up. `event` says why: "wake",

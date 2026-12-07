@@ -59,11 +59,10 @@ class ReportsTest(unittest.TestCase):
             self.post(device="000000000001")
             self.post(device="000000000002")
             self.post(device="000000000001")  # a known frame still gets in
-            with self.assertRaises(ValueError):
-                self.post(device="000000000003")
+            self.post(device="000000000003")  # a new one replaces the frame silent longest
         finally:
             reports.MAX_DEVICES = real
-        self.assertEqual(len(self.store.listing()["frames"]), 2)
+        self.assertEqual([f["device"] for f in self.store.listing()["frames"]], ["000000000003", "000000000001"])
 
 
 if __name__ == "__main__":

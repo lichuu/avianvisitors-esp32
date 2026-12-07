@@ -5,8 +5,8 @@ firmware/src/standalone/report.cpp); the settings port lists them at /debug.
 Only the fields below are kept and anything else is dropped, so a report can
 never carry a network name, password, station or location. Reports arrive on
 the public port (a frame away from home has no other way in), so anyone could
-post one: storage is capped per frame and in frames, and nothing in a report
-is acted on.
+post one: storage is capped per frame and in frames (a new frame replaces the
+one silent longest), and nothing in a report is acted on.
 """
 from __future__ import annotations
 
@@ -75,9 +75,12 @@ class Reports:
         device, kept = self.clean(posted)
         at = int(now if now is not None else time.time())
         with self.lock, self._db() as db:
-            known = {row[0] for row in db.execute("SELECT DISTINCT device FROM reports")}
-            if device not in known and len(known) >= MAX_DEVICES:
-                raise ValueError("too many frames reporting already")
+            # Oldest-heard-from first. A new frame takes the place of the one
+            # silent longest, so made-up frames cannot keep a real one out.
+            known = [row[0] for row in db.execute("SELECT device FROM reports GROUP BY device ORDER BY MAX(id)")]
+            if device not in known:
+                for stale in known[:max(0, len(known) - MAX_DEVICES + 1)]:
+                    db.execute("DELETE FROM reports WHERE device = ?", (stale,))
             db.execute("INSERT INTO reports(device, at, body) VALUES(?, ?, ?)", (device, at, json.dumps(kept)))
             db.execute("DELETE FROM reports WHERE device = ? AND id NOT IN "
                        "(SELECT id FROM reports WHERE device = ? ORDER BY id DESC LIMIT ?)",
