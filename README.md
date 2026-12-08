@@ -262,7 +262,7 @@ socket, and press-tabs over the board's side-push buttons. Every dimension is
 a number at the top of the script; it writes `backing.sc`, two `.3mf` halves and
 `backing.step`. Print in PETG, back face down, no supports. The halves key
 together at the seam: press them together on a table before the lid goes on.
-Six screws hold the lid: two at each end and one in the middle of each side.
+Eight screws hold the lid: each half has two at its end and one in each side.
 The battery stands beside the board with its lead end towards the board's
 battery socket (the lead is short), and the USB cable runs from the socket up
 past the board's switch end, across above the press-tabs and back down into

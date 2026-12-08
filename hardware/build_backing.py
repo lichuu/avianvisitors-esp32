@@ -70,8 +70,8 @@ WALL = 3.0                           # back wall
 CORNER_R, CHAMFER = 12.0, 2.0
 SEAM_Y = 32.0                        # where the two printed halves meet
 # Four countersunk wood screws hold the cover on, two through each printed half,
-# in the rim along the top and bottom edges, and one more goes through each
-# side rim at the middle. The cover hangs the frame from its
+# in the rim along the top and bottom edges, and each half has one more
+# through each side rim. The cover hangs the frame from its
 # keyhole, so they carry its weight; snap latches into the recess's groove could
 # not (only 1.75 mm of the groove is clear of the MDF, which leaves a barb about
 # 0.5 mm of grip, and on the long sides the weight slides them along it). Along
@@ -492,12 +492,12 @@ for sx in (1, -1):
         step("solid.chamfer", name="Rim screw countersink", body=B, distance=(SCREW_HEAD - SCREW_HOLE) / 2,
              tangent_chain=False, edges=[[x + SCREW_HOLE / 2, y, Z_COVER_BACK]])
 
-# One more screw through each side rim, at the middle of the side: the ribs
-# press on the display all the way down. The frame's wood is the same width
+# Each half also gets a screw through each side rim, 32 mm from the seam: the
+# ribs press on the display all the way down, and the end screws are far away. The frame's wood is the same width
 # all round, so these sit as far in from the edge as the end screws do.
-SIDE_SCREW_X, SIDE_SCREW_Y = COVER_W / 2 - 5.5, 0.0
+SIDE_SCREW_X, SIDE_SCREW_FROM_SEAM = COVER_W / 2 - 5.5, 32.0
 for sx in (1, -1):
-    for y in (SIDE_SCREW_Y,):
+    for y in (SEAM_Y - SIDE_SCREW_FROM_SEAM, SEAM_Y + SIDE_SCREW_FROM_SEAM):
         x = sx * SIDE_SCREW_X
         cylinder("Side screw hole", x, y, Z_COVER_BACK - 1, Z_FRAME_BACK + 1, SCREW_HOLE, B, "cut")
         step("solid.chamfer", name="Side screw countersink", body=B, distance=(SCREW_HEAD - SCREW_HOLE) / 2,
