@@ -70,7 +70,8 @@ WALL = 3.0                           # back wall
 CORNER_R, CHAMFER = 12.0, 2.0
 SEAM_Y = 32.0                        # where the two printed halves meet
 # Four countersunk wood screws hold the cover on, two through each printed half,
-# in the rim along the top and bottom edges; keys join the halves at the seam. The cover hangs the frame from its
+# in the rim along the top and bottom edges, and one more goes through each
+# side rim at the middle. The cover hangs the frame from its
 # keyhole, so they carry its weight; snap latches into the recess's groove could
 # not (only 1.75 mm of the groove is clear of the MDF, which leaves a barb about
 # 0.5 mm of grip, and on the long sides the weight slides them along it). Along
@@ -228,8 +229,8 @@ box("Cavity", -REBATE_W / 2 + 2, -REBATE_H / 2 + 2, Z_FLOOR, REBATE_W / 2 - 2, R
 # Ribs stand on the floor and reach into the recess, down to the sheet on the
 # glass: screwing the cover to the frame is what holds the plexiglass, mat and
 # panel in. They run just inside the glass's edge, down both sides and across
-# the top, and across the bottom corner beside the board, where the USB
-# socket's channel cuts through it; the ribbon folds up through the middle of
+# the top, and across the bottom corner beside the board, with a gap
+# where the USB socket drops in; the ribbon folds up through the middle of
 # the bottom edge, so that stays clear. Nominally the ribs just touch the sheet.
 # A frame whose mat and plexiglass are thinner leaves the stack a little loose:
 # a strip of tape along the ribs takes that up.
@@ -239,7 +240,13 @@ for side in (1, -1):
     xs = sorted((side * rib_x, side * (rib_x - RIB_T)))
     box("Side rib", xs[0], rib_y0, Z_FLOOR, xs[1], rib_y1, Z_SHEET_BACK, B)
 box("Top rib", -rib_x, rib_y1 - RIB_T, Z_FLOOR, rib_x, rib_y1, Z_SHEET_BACK, B)
-box("Bottom rib", -rib_x, rib_y0, Z_FLOOR, BOARD_X0 + 0.0, rib_y0 + RIB_T, Z_SHEET_BACK, B)
+# The bottom rib stops each side of the USB socket's channel: the socket drops
+# in from above, so nothing may bridge it.
+usb_gap = USB_BODY_W / 2 + 2.0                 # the flange's pocket ends short of the rib; only the body passes it
+for x0, x1 in ((-rib_x, USB_X - usb_gap), (USB_X + usb_gap, BOARD_X0)):
+    box("Bottom rib", x0, rib_y0, Z_FLOOR, x1, rib_y0 + RIB_T, Z_SHEET_BACK, B)
+assert -rib_x + 3 <= USB_X - usb_gap and USB_X + usb_gap + 3 <= BOARD_X0, "no room for the bottom rib beside the USB socket"
+assert rib_y0 >= USB_Y0 + USB_FLANGE_T + 0.4 + 1, "the bottom rib would cross the flange's pocket"
 assert BOARD_Y0 - (rib_y0 + RIB_T) >= 5, "the bottom rib is too near the board"
 assert rib_x - RIB_T >= abs(USB_X) + USB_BODY_W / 2 + 0.5 + 1, "a side rib would cut into the USB socket's channel"
 assert rib_y0 >= USB_Y0 + USB_FLANGE_T + 0.4 + 1, "a side rib would cut into the USB socket's pocket"
@@ -485,6 +492,18 @@ for sx in (1, -1):
         step("solid.chamfer", name="Rim screw countersink", body=B, distance=(SCREW_HEAD - SCREW_HOLE) / 2,
              tangent_chain=False, edges=[[x + SCREW_HOLE / 2, y, Z_COVER_BACK]])
 
+# One more screw through each side rim, at the middle of the side: the ribs
+# press on the display all the way down. The frame's wood is the same width
+# all round, so these sit as far in from the edge as the end screws do.
+SIDE_SCREW_X, SIDE_SCREW_Y = COVER_W / 2 - 5.5, 0.0
+for sx in (1, -1):
+    for y in (SIDE_SCREW_Y,):
+        x = sx * SIDE_SCREW_X
+        cylinder("Side screw hole", x, y, Z_COVER_BACK - 1, Z_FRAME_BACK + 1, SCREW_HOLE, B, "cut")
+        step("solid.chamfer", name="Side screw countersink", body=B, distance=(SCREW_HEAD - SCREW_HOLE) / 2,
+             tangent_chain=False, edges=[[x - sx * SCREW_HOLE / 2, y, Z_COVER_BACK]])
+assert SIDE_SCREW_X - SCREW_HOLE / 2 - (REBATE_W / 2 - 2) >= 2, "a side screw is too near the inside of the rim"
+
 step("appearance.assign", bodies=[B], color="#3b3f46")
 
 # Spacers: a thin L in each corner of the recess, laid on the mat round the
@@ -556,9 +575,9 @@ else:
     # half and its piece of the sheet still fit one print bed), one through each side rim
     # and two in the back wall. Each half is screwed to the frame at its far end
     # only, and the ribs are what hold the display in, so without the keys the
-    # ends that meet could spring back; keyed, the cover is one piece screwed
-    # at both ends. Press the halves together on a table before the cover goes
-    # on. The wood down the sides is too narrow, and grooved, to take screws.
+    # ends that meet could spring back; the keys line the halves up and the
+    # side screws hold the middle down. Press the halves together on a
+    # table before the cover goes on.
     rim_x = REBATE_W / 2 - 2 + 4.2            # 1.8 mm of rim left inside the socket, more outside
     KEY_GAP = 0.2
     keys = [(sx * rim_x, 2.2, 4.4, Z_FRAME_BACK) for sx in (1, -1)] + [(sx * 45.0, 4.0, 8.0, Z_FLOOR) for sx in (1, -1)]
