@@ -13,7 +13,7 @@ struct Settings {
   bool mat = true;      // the frame has its A5 mat in; false draws to the panel's edges
   // Where the mat's window sits over the panel, in pixels, read off the
   // alignment rulers. All zero: not measured, so the window is taken to be
-  // where the printed spacers put it.
+  // where the printed sheet puts it.
   int matLeft = 0, matRight = 0, matTop = 0, matBottom = 0;
   bool matCheck = false;  // the next picture outlines that window, once, so the owner can see it is right
   String art;  // the illustration set to draw with (a key from art_sets.h); empty for the built-in art

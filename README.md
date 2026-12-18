@@ -253,7 +253,7 @@ needs a USB flash to recover.
 FLYJOE oak frame upstream's backing fits. The frame's own MDF back is left
 out, because the rivets of its clips and hangers bear on the back of the
 display: a 1 mm printed sheet (`backing-sheet-top.3mf`, `backing-sheet-bottom.3mf`)
-lies on the glass, smooth face down, and ribs on the lid reach into the recess
+lies on the glass, rim down, and ribs on the lid reach into the recess
 and hold it there once the lid is screwed on. If the stack is a little loose
 in your frame, run a strip of tape along the ribs. The lid has posts the driver
 board screws to (with
@@ -300,14 +300,12 @@ place: for lettering in a second colour, load it together with
 filament. Without it the words print as hollows.
 
 The bare panel is smaller than the recess (upstream's Inky sits on a board the
-size of it), so `backing-spacers.3mf` has four 0.6 mm corner pieces that lie
-on the mat, one in each corner of the recess round the glass's corner. The
-glass stands on the taller bottom pair, either side of the ribbon; the top pair
-is a little short, so it goes in even where the recess is not square, and each
-piece has a narrow leg down the side that centres the glass across. The frame's
-sheet and the lid's ribs clamp the glass once the lid is on. Their sizes come from the slack
-measured round the glass in one frame (`SLACK_DOWN`, `SLACK_ACROSS`): check
-yours. The
+size of it), so the sheet centres it: the sheet fills the recess, and a 0.6 mm
+rim round its edge makes a shallow pocket the glass lies in. The glass stands
+on the rim's two bottom lengths, either side of the ribbon. Print the sheet's
+halves back face down, rim up, and lay them over the glass rim down. Their
+sizes come from the slack measured round the glass in one frame (`SLACK_DOWN`,
+`SLACK_ACROSS`): check yours. The
 picture area is not centred on the glass, so with the mat layout the firmware
 draws 25 px lower to centre the picture in the mat's window. That is where
 the window should be; the setup page's rulers measure where it is.

@@ -41,8 +41,8 @@ FRONT_T = 1.6                        # plexiglass and mat together (1.5 to 1.75)
 # The frame's own MDF back is left out: its clips and hangers are riveted on,
 # and the rivets' tabs bear on the back of the display. A printed sheet lies on
 # the glass in its place and the cover's ribs hold it there.
-SHEET_T = 1.0                        # the sheet; its bed face, the smooth one, goes against the glass
-SHEET_GAP = 0.5                      # its clearance to the recess wall, each side
+SHEET_T = 1.0                        # the sheet; it prints back face down, with its rim on top
+SHEET_GAP = 0.3                      # its clearance to the recess wall, each side
 RIB_T, RIB_IN = 2.0, 4.0             # the ribs' thickness, and how far inside the glass's edge they run
 
 # --- the panel (Seeed's T133A01 drawing) ---------------------------------------
@@ -50,19 +50,20 @@ PANEL_W, PANEL_H, PANEL_T = 208.8, 284.7, 0.85
 AA_W, AA_H, AA_TOP = 202.8, 270.4, 3.0   # picture area; 3 mm border at the top and sides
 FPC_X, FPC_W, FPC_LEN = 40.24, 134.0, 29.75  # ribbon: start from the left edge, width (approx), length
 FPC_TAIL = 30.5                      # the ribbon's connector end
-# The glass is centred in the recess by printed spacers (a bare panel rattles
-# where upstream's Inky has a board the size of the recess). That leaves 6.9 mm
-# under it for the ribbon's fold; the firmware moves the picture down 25 px so
-# it is centred in the mat's window (collage.h, behindA5Mat).
+# The glass is centred in the recess by the sheet (a bare panel rattles where
+# upstream's Inky has a board the size of the recess): the sheet fills the
+# recess and has a rim round its edge, so the glass lies in a shallow pocket.
+# That leaves 6.9 mm under it for the ribbon's fold; the firmware moves the
+# picture down 25 px so it is centred in the mat's window (collage.h,
+# behindA5Mat).
 PANEL_UP = 0.0
-SPACER_T = 0.6                       # thinner than the glass, so the sheet still presses on the glass
-SPACER_GAP = 0.15                    # a side leg's clearance to the glass, and to the recess wall
+RIM_T = 0.6                          # the rim's height: less than the glass, so the sheet still presses on the glass
+POCKET_GAP = 0.2                     # the pocket's clearance to the glass, each side
 # The slack round the glass, measured in the frame with the glass pushed into
 # one corner. Up and down it is 13.5 mm at one side and 14.25 at the other (the
 # recess is not square). Across it is about 3 mm (gauged, not measured), less
 # than REBATE_W says.
 SLACK_DOWN, SLACK_DOWN_MAX, SLACK_ACROSS = 13.5, 14.25, 3.05
-SPACER_CORNER = 25.0                 # each corner spacer's legs run this far along the glass; the bottom ones clear the ribbon
 
 # --- the cover (outline and depths from upstream's BirdPicBacking) ---------------
 COVER_W, COVER_H, COVER_D = 231.0, 317.6, 10.0
@@ -251,19 +252,35 @@ assert BOARD_Y0 - (rib_y0 + RIB_T) >= 5, "the bottom rib is too near the board"
 assert rib_x - RIB_T >= abs(USB_X) + USB_BODY_W / 2 + 0.5 + 1, "a side rib would cut into the USB socket's channel"
 assert rib_y0 >= USB_Y0 + USB_FLANGE_T + 0.4 + 1, "a side rib would cut into the USB socket's pocket"
 
-# The sheet: the size of the recess less a little, so it cannot slide off the
-# glass, with a bay in its bottom edge where the ribbon folds up. It prints in
-# two pieces, like the cover.
+# The sheet: the size of the recess less a little, with a bay in its bottom
+# edge where the ribbon folds up. A rim stands on its glass side, all round
+# except at the bay, and the glass lies in the pocket inside it: the recess
+# places the sheet and the pocket places the glass, so nothing loose has to
+# stay put while the cover goes on. The glass stands on the rim's two bottom
+# lengths, either side of the ribbon. The pocket's corners are drilled out so
+# the glass's corners never bear on plastic. It prints in two pieces, like
+# the cover, back face down.
 SHEET = "Sheet"
 sheet_hw = (PANEL_W + SLACK_ACROSS) / 2 - SHEET_GAP
 sheet_hh = (PANEL_H + SLACK_DOWN) / 2 - SHEET_GAP
-box("Sheet", -sheet_hw, -sheet_hh, Z_SHEET_BACK, sheet_hw, sheet_hh, -FRONT_T - PANEL_T, SHEET, "new")
+Z_GLASS_BACK = -FRONT_T - PANEL_T
+Z_RIM = Z_GLASS_BACK + RIM_T
+box("Sheet", -sheet_hw, -sheet_hh, Z_SHEET_BACK, sheet_hw, sheet_hh, Z_RIM, SHEET, "new")
 step("solid.chamfer", name="Sheet corners", body=SHEET, distance=1.5, tangent_chain=False,
      edges=[[sx * sheet_hw, sy * sheet_hh, Z_SHEET_BACK + SHEET_T / 2] for sx in (1, -1) for sy in (1, -1)])
+pocket_hw = PANEL_W / 2 + POCKET_GAP
+pocket_y0, pocket_y1 = PANEL_Y0 - POCKET_GAP, PANEL_Y0 + PANEL_H + POCKET_GAP
+box("Glass pocket", -pocket_hw, pocket_y0, Z_GLASS_BACK, pocket_hw, pocket_y1, Z_RIM + 1, SHEET, "cut")
+for sx in (1, -1):
+    for y in (pocket_y0, pocket_y1):
+        cylinder("Glass corner relief", sx * pocket_hw, y, Z_GLASS_BACK, Z_RIM + 1, 1.6, SHEET, "cut")
+assert sheet_hw - pocket_hw >= 0.8, "the rim down the sides is too narrow to print"
+assert RIM_T <= PANEL_T - 0.15, "the rim would hold the sheet off the glass"
 ribbon_left = -PANEL_W / 2 + FPC_X
 box("Ribbon bay", ribbon_left - 4, -sheet_hh - 1, Z_SHEET_BACK - 1, ribbon_left + FPC_W + 4, PANEL_Y0 + 12,
-    -FRONT_T - PANEL_T + 1, SHEET, "cut")
+    Z_RIM + 1, SHEET, "cut")
 assert BOARD_X0 <= ribbon_left - 4, "the bottom rib would press where the sheet has its bay"
+assert min(ribbon_left - 4 + sheet_hw, sheet_hw - (ribbon_left + FPC_W + 4)) >= 20, "too little rim under the glass"
 step("appearance.assign", bodies=[SHEET], color="#6b7078")
 
 # Driver board: a post under each of its four mounting holes, screwed into. The
@@ -506,41 +523,6 @@ assert SIDE_SCREW_X - SCREW_HOLE / 2 - (REBATE_W / 2 - 2) >= 2, "a side screw is
 
 step("appearance.assign", bodies=[B], color="#3b3f46")
 
-# Spacers: a thin L in each corner of the recess, laid on the mat round the
-# glass's corner, printed flat. The glass stands on the bottom two, which set
-# its height: half the up-and-down slack, less a little so the top two always
-# go in. The top two fit the side with the least slack, and leave up to a
-# millimetre over the glass at the other; the sheet and the cover's ribs clamp the
-# glass once the cover is on, so they only have to place it. Each has a narrow leg down the
-# side, which centres the glass across. A flat L turned over is its mirror
-# image, so the bottom two are one part and the top two another. The inside
-# corner is drilled out so the glass's corner never bears on plastic, and the
-# outside corner is cut back for a recess corner that is not quite square.
-g, gx = SPACER_GAP, PANEL_W / 2
-gy0, gy1 = PANEL_Y0, PANEL_Y0 + PANEL_H
-z0, z1 = -FRONT_T - SPACER_T, -FRONT_T
-ribbon_x0 = -gx + FPC_X
-assert -gx + SPACER_CORNER < ribbon_x0 - 5 and gx - SPACER_CORNER > ribbon_x0 + FPC_W + 5, "bottom spacers would touch the ribbon"
-wall_x = gx + SLACK_ACROSS / 2                   # the recess's side walls, with the glass centred
-bottom_h = (SLACK_DOWN + SLACK_DOWN_MAX) / 4 - 0.15
-top_h = SLACK_DOWN - bottom_h - 0.3
-assert wall_x - gx - 2 * g >= 1.0, "the side legs are too narrow to print"
-SPACERS = []
-for sy, y_glass, height in ((1, gy1 + 0.15, top_h), (-1, gy0, bottom_h)):
-    for side in (1, -1):
-        name = f"Spacer {'top' if sy > 0 else 'bottom'} {'right' if side > 0 else 'left'}"
-        SPACERS.append(name)
-        xs = sorted((side * (gx - SPACER_CORNER), side * (wall_x - g)))   # the block over or under the glass
-        ys = sorted((y_glass, y_glass + sy * height))
-        box(name, xs[0], ys[0], z0, xs[1], ys[1], z1, name, "new")
-        xs = sorted((side * (gx + g), side * (wall_x - g)))               # the leg down the side
-        ys = sorted((y_glass - sy * SPACER_CORNER, y_glass + sy * height))
-        box(name + " side", xs[0], ys[0], z0, xs[1], ys[1], z1, name)
-        cylinder(name + " relief", side * (gx + g), y_glass, z0 - 1, z1 + 1, 1.0, name, "cut")
-        step("solid.chamfer", name=name + " corner", body=name, distance=1.0, tangent_chain=False,
-             edges=[[side * (wall_x - g), y_glass + sy * height, (z0 + z1) / 2]])
-step("appearance.assign", bodies=SPACERS, color="#3b3f46")
-
 TEST = "--test" in sys.argv
 # --test=board: the floor under the driver board (posts and press-tabs);
 # --test=switch: the board's switch end (two posts, the reset tab, the switch
@@ -600,7 +582,6 @@ else:
         step("file.export_3mf", path="backing-top.3mf", bodies=["Backing top"], quality="fine")
         step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
         step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
-        step("file.export_3mf", path="backing-spacers.3mf", bodies=SPACERS, quality="fine")
         step("file.export_3mf", path="backing-sheet-top.3mf", bodies=["Sheet top"], quality="fine")
         step("file.export_3mf", path="backing-sheet-bottom.3mf", bodies=["Sheet bottom"], quality="fine")
         step("file.export_3mf", path="backing-labels.3mf", bodies=[LABELS], quality="fine")

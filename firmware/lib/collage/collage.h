@@ -38,7 +38,7 @@ struct Options {
   int window[4] = {0, 0, 0, 0};  // that window: left, right, top, bottom, in pixels
 
   // Upstream's layout for its frame: an A4 frame whose mat has an A5 window.
-  // Everything is drawn inside that window. The printed spacers centre the
+  // Everything is drawn inside that window. The printed sheet centres the
   // glass in the frame, but the picture area is not centred on the glass (a
   // 3 mm border at the top, 11.3 mm at the ribbon), so the window's middle is
   // 4.15 mm, 25 pixels, below the picture's.
