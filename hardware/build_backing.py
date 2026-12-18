@@ -59,6 +59,8 @@ FPC_TAIL = 30.5                      # the ribbon's connector end
 PANEL_UP = 0.0
 RIM_T = 0.6                          # the rim's height: less than the glass, so the sheet still presses on the glass
 POCKET_GAP = 0.2                     # the pocket's clearance to the glass, each side
+SHEET_BAND = 32.0                    # the sheet is a frame this wide; open in the middle, its halves nest on one print bed
+BED = 256.0                          # the print bed, square
 # The slack round the glass, measured in the frame with the glass pushed into
 # one corner. Up and down it is 13.5 mm at one side and 14.25 at the other (the
 # recess is not square). Across it is about 3 mm (gauged, not measured), less
@@ -258,8 +260,9 @@ assert rib_y0 >= USB_Y0 + USB_FLANGE_T + 0.4 + 1, "a side rib would cut into the
 # places the sheet and the pocket places the glass, so nothing loose has to
 # stay put while the cover goes on. The glass stands on the rim's two bottom
 # lengths, either side of the ribbon. The pocket's corners are drilled out so
-# the glass's corners never bear on plastic. It prints in two pieces, like
-# the cover, back face down.
+# the glass's corners never bear on plastic. Only its edge does anything, so
+# the middle is open: the sheet is a frame, and its two halves are U shapes
+# that print together on one bed, one's leg inside the other. Back face down.
 SHEET = "Sheet"
 sheet_hw = (PANEL_W + SLACK_ACROSS) / 2 - SHEET_GAP
 sheet_hh = (PANEL_H + SLACK_DOWN) / 2 - SHEET_GAP
@@ -281,6 +284,10 @@ box("Ribbon bay", ribbon_left - 4, -sheet_hh - 1, Z_SHEET_BACK - 1, ribbon_left 
     Z_RIM + 1, SHEET, "cut")
 assert BOARD_X0 <= ribbon_left - 4, "the bottom rib would press where the sheet has its bay"
 assert min(ribbon_left - 4 + sheet_hw, sheet_hw - (ribbon_left + FPC_W + 4)) >= 20, "too little rim under the glass"
+box("Sheet window", -sheet_hw + SHEET_BAND, -sheet_hh + SHEET_BAND, Z_SHEET_BACK - 1,
+    sheet_hw - SHEET_BAND, sheet_hh - SHEET_BAND, Z_RIM + 1, SHEET, "cut")
+assert sheet_hw - SHEET_BAND <= rib_x - RIB_T - 5, "the ribs would miss the sheet's frame"
+assert -sheet_hh + SHEET_BAND >= PANEL_Y0 + 12 + 8, "too little of the frame left above the ribbon bay"
 step("appearance.assign", bodies=[SHEET], color="#6b7078")
 
 # Driver board: a post under each of its four mounting holes, screwed into. The
@@ -582,8 +589,20 @@ else:
         step("file.export_3mf", path="backing-top.3mf", bodies=["Backing top"], quality="fine")
         step("file.export_3mf", path="backing-bottom.3mf", bodies=["Backing bottom"], quality="fine")
         step("file.export_step", path="backing.step", bodies=["Backing top", "Backing bottom"])
-        step("file.export_3mf", path="backing-sheet-top.3mf", bodies=["Sheet top"], quality="fine")
-        step("file.export_3mf", path="backing-sheet-bottom.3mf", bodies=["Sheet bottom"], quality="fine")
+        # Both halves of the sheet as they lie on the bed: the top half moved
+        # across by the frame's width and down, so its bar clears the ends of
+        # the bottom half's legs and one of its legs lies between them.
+        NEST = 2.0
+        dx, dy = SHEET_BAND + NEST, SEAM_Y + NEST - (sheet_hh - SHEET_BAND)
+        assert 2 * sheet_hw + dx <= BED - 6 and sheet_hh + sheet_hh + dy <= BED - 6, "the sheet's halves do not fit one bed"
+        # In the bed's own coordinates (its corner at 0, 0), so a slicer told to
+        # keep the layout prints them as they are; kept back from the front
+        # edge, where the printer's own corner is out of bounds.
+        bx, by = (BED - 2 * sheet_hw - dx) / 2 + sheet_hw, BED - 7 - sheet_hh - dy
+        for body, mx, my in (("Sheet bottom", bx, by), ("Sheet top", bx + dx, by + dy)):
+            step("solid.move", name=body + " on the bed", bodies=[body], translate=[mx, my, -Z_SHEET_BACK], copy=True,
+                 body_name=body + " on the bed")
+        step("file.export_3mf", path="backing-sheet.3mf", bodies=["Sheet bottom on the bed", "Sheet top on the bed"], quality="fine")
         step("file.export_3mf", path="backing-labels.3mf", bodies=[LABELS], quality="fine")
 
 name = (f"backing-test-{TEST_PART}" if TEST_PART else "backing-test" if TEST

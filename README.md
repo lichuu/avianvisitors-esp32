@@ -252,7 +252,7 @@ needs a USB flash to recover.
 [SolidCraft](https://github.com/tangency-labs/solidcraft): a cover for the A4
 FLYJOE oak frame upstream's backing fits. The frame's own MDF back is left
 out, because the rivets of its clips and hangers bear on the back of the
-display: a 1 mm printed sheet (`backing-sheet-top.3mf`, `backing-sheet-bottom.3mf`)
+display: a 1 mm printed sheet (`backing-sheet.3mf`, both halves on one bed)
 lies on the glass, rim down, and ribs on the lid reach into the recess
 and hold it there once the lid is screwed on. If the stack is a little loose
 in your frame, run a strip of tape along the ribs. The lid has posts the driver
@@ -302,8 +302,11 @@ filament. Without it the words print as hollows.
 The bare panel is smaller than the recess (upstream's Inky sits on a board the
 size of it), so the sheet centres it: the sheet fills the recess, and a 0.6 mm
 rim round its edge makes a shallow pocket the glass lies in. The glass stands
-on the rim's two bottom lengths, either side of the ribbon. Print the sheet's
-halves back face down, rim up, and lay them over the glass rim down. Their
+on the rim's two bottom lengths, either side of the ribbon. Only the sheet's
+edge does anything, so it is a frame 32 mm wide, open in the middle, and its
+two U-shaped halves nest on one 256 mm bed: `backing-sheet.3mf` has them
+placed, so slice it without re-arranging. They print back face down, rim up;
+lay them over the glass rim down. Their
 sizes come from the slack measured round the glass in one frame (`SLACK_DOWN`,
 `SLACK_ACROSS`): check yours. The
 picture area is not centred on the glass, so with the mat layout the firmware
