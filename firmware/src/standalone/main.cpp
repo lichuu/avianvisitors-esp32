@@ -28,6 +28,7 @@
 #include "setup_page.h"
 #include "timezone.h"
 #include "update.h"
+#include "version.h"
 
 // Inflating a label and decoding a JPEG both want more stack than the default 8 KB.
 SET_LOOP_TASK_STACK_SIZE(32 * 1024);
@@ -50,7 +51,8 @@ constexpr int64_t SILENT_FAILURE_SECONDS = 3 * 24 * 3600;
 constexpr time_t CLOCK_IS_SET = 1600000000;  // any time after 2020 came from the network
 constexpr char SETUP_SIGNATURE[] = "setup";
 constexpr char ALIGN_SIGNATURE[] = "align";
-// Bump when the drawing changes, so every frame redraws once after an update.
+// Every release redraws the picture once, which says it has arrived. For
+// builds made by hand, bump this when the drawing changes.
 constexpr int DRAWING_REVISION = 2;
 
 // These live in the clock's memory, which keeps them through deep sleep and
@@ -116,6 +118,21 @@ constexpr bool BENCH_BUILD = false;
 
 uint32_t sleepSeconds();
 
+// Begins again with settings the owner has just saved. By way of a moment's
+// sleep: a restart would count against a version on trial, and send it back.
+[[noreturn]] void startAgain() {
+  Preferences state;
+  state.begin("state");
+  state.putBool("drawNow", true);
+  state.end();
+  dueAt = 0;
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  el133uf1::powerDown();
+  esp_sleep_enable_timer_wakeup(500 * 1000);
+  esp_deep_sleep_start();
+}
+
 // Sleeps until the next battery reading, or the next look for birds if that
 // comes first. The button wakes the frame too.
 [[noreturn]] void nap() {
@@ -145,6 +162,23 @@ int batteryLevel() {
   if (watch.charging && watch.full) return 100;
   int mv = battery::millivolts();
   return mv ? std::min(battery::percent(watch.cell(mv)), watch.charging ? 99 : 100) : -1;
+}
+
+// The battery's level, read before the radio pulls the voltage down.
+int levelAtWake = -1;
+
+String chargingLine() {
+  if (watch.full) return "Fully charged. You can unplug it.";
+  int hours = std::max(1L, lroundf(charge::hoursLeft(levelAtWake, settings.batteryMah)));
+  return String(levelAtWake) + "%, full in about " + hours + (hours == 1 ? " hour" : " hours");
+}
+
+// The battery, for the top of the web page.
+String batteryLine() {
+  if (levelAtWake < 0) return "";
+  if (watch.charging) return watch.full ? chargingLine() : "Charging: " + chargingLine();
+  return "Battery about " + String(levelAtWake) + "%" +
+         (levelAtWake < battery::LOW_PERCENT ? ": low, plug the cable in underneath" : "");
 }
 
 void reallySleep() {
@@ -344,7 +378,8 @@ void setupMode() {
     if (frame && collage::setupScreen(pack, frame)) show(frame, SETUP_SIGNATURE);
     free(frame);
   }
-  runPortal(settings, [] { showRulers(); });  // restarts if the owner saves
+  levelAtWake = batteryLevel();
+  runPortal(settings, {batteryLine(), [] { showRulers(); }, startAgain});
 }
 
 // True if the picture should carry the "battery low" line. A frame on a cable
@@ -362,11 +397,32 @@ bool lowBattery() {
   return decided;
 }
 
-// What to draw: the birds, and on New Year's Day a line with the year's totals.
+// What to draw: the birds, on New Year's Day a line with the year's totals,
+// and when BirdWeather was asked.
 struct Picture {
   std::vector<Sighting> birds;
   String year;
+  time_t asOf = 0;
 };
+
+// For half a day after an update the picture says so. While a version is on
+// trial the last one that passed stays on record, so if this one is sent back
+// that one does not call itself an update.
+constexpr int64_t UPDATED_NOTE_SECONDS = 12 * 3600;
+bool updatedLately = false;
+
+void noteVersion() {
+  Preferences state;
+  state.begin("state");
+  bool same = state.getString("version", "") == VERSION;
+  bool drawnBefore = state.getString("sig", "").length();  // not a frame on its first day
+  if (!same && !trial) {
+    state.putString("version", VERSION);
+    if (drawnBefore) state.putLong64("updatedAt", time(nullptr));
+  }
+  updatedLately = strcmp(VERSION, "dev") && drawnBefore &&
+                  (!same || time(nullptr) - state.getLong64("updatedAt", 0) < UPDATED_NOTE_SECONDS);
+}
 
 // Upstream's signature: the species set plus a coarse bracket of each count,
 // so the panel redraws when the picture would differ, not on every new call.
@@ -383,7 +439,7 @@ String signatureOf(const Picture &picture) {
     for (char c : text) hash = (hash ^ uint8_t(c)) * 0x100000001B3ULL;
     hash = (hash ^ 0xFF) * 0x100000001B3ULL;
   };
-  mix(String(DRAWING_REVISION) + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
+  mix(String(VERSION) + DRAWING_REVISION + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
       (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-") + (watch.charging ? "p" : "-") + (settings.matCheck ? "c" : "-") +
       (settings.aligned() ? String(settings.matLeft) + "," + settings.matRight + "," + settings.matTop + "," + settings.matBottom : String()));
   // The artwork too: a new pack redraws the same birds in it.
@@ -427,29 +483,37 @@ std::vector<Sighting> birdsFrom(const String &text) {
 
 // The picture last drawn.
 Picture lastPicture(Preferences &state) {
-  return {birdsFrom(state.getString("birds", "")), state.getString("year", "")};
+  return {birdsFrom(state.getString("birds", "")), state.getString("year", ""), time_t(state.getLong64("looked", 0))};
 }
 
-// The battery's level, read before the radio pulls the voltage down.
-int levelAtWake = -1;
+// "3:12 pm", or "15:12" where that is what people write.
+String timeOfDay(time_t when) {
+  tm at = *localtime(&when);
+  char text[16];
+  bool amPm = false;
+  for (const char *country : {"us", "ca", "au", "nz"}) amPm |= settings.country == country;
+  if (amPm) snprintf(text, sizeof text, "%d:%02d %s", at.tm_hour % 12 ? at.tm_hour % 12 : 12, at.tm_min, at.tm_hour < 12 ? "am" : "pm");
+  else snprintf(text, sizeof text, "%02d:%02d", at.tm_hour, at.tm_min);
+  return text;
+}
+
+String dateAndTime(time_t when) {
+  tm at = *localtime(&when);
+  char month[8];
+  strftime(month, sizeof month, "%b ", &at);
+  return String(month) + at.tm_mday + ", " + timeOfDay(when);
+}
 
 // What to say under the picture: the charge on a charger, that the battery
-// wants something, or else the date or the year.
+// wants something, or else when it is from or the year.
 String footerNow(const Picture &picture) {
-  if (watch.charging) {
-    if (watch.full) return "Fully charged. You can unplug it.";
-    int hours = std::max(1L, lroundf(charge::hoursLeft(levelAtWake, settings.batteryMah)));
-    return String(levelAtWake) + "%, full in about " + hours + (hours == 1 ? " hour" : " hours");
-  }
+  if (watch.charging) return chargingLine();
   if (timerRanOut) return String("Paused at ") + levelAtWake + "%. Unplug the cable and plug it back in.";
   if (lowBattery()) return "Battery low: plug the cable in underneath.";
   if (picture.year.length()) return picture.year;
-  if (!clockSet()) return "";
-  char date[24];
-  time_t now = time(nullptr);
-  strftime(date, sizeof date, "as of %b %e", localtime(&now));
-  String footer = date;
-  footer.replace("  ", " ");  // %e pads single-digit days
+  if (picture.asOf < CLOCK_IS_SET) return "";
+  String footer = "as of " + dateAndTime(picture.asOf);
+  if (updatedLately) return footer + ". Updated to " + VERSION + ".";
   int stars = std::count_if(picture.birds.begin(), picture.birds.end(), [](const Sighting &b) { return b.isNew; });
   if (stars && settings.names) footer += stars == 1 ? ". The star marks a new bird." : ". Stars mark new birds.";
   return footer;
@@ -496,8 +560,9 @@ bool draw(const Picture &picture, uint32_t seed, const String &footer, const Str
 
 // A frame that cannot reach its birds keeps its last picture. After a few
 // days of that, it redraws the same picture once with a line saying so, or
-// its owner would never know to look.
-void noteFailure(bool wifi) {
+// its owner would never know to look. Someone who has just pressed the button
+// (`asked`) is told at once.
+void noteFailure(bool wifi, bool asked) {
   Preferences state;
   state.begin("state");
   time_t now = time(nullptr);
@@ -508,24 +573,29 @@ void noteFailure(bool wifi) {
   // Without a clock (never online since power-up), count wakes instead.
   int64_t failing = since ? now - since : int64_t(failures) * settings.pollMinutes * 60;
   Picture last = lastPicture(state);
-  if (failing < SILENT_FAILURE_SECONDS || state.getBool("noted", false) || last.birds.empty() || quietNow()) return;
+  if (last.birds.empty()) return;
+  if (!asked && (failing < SILENT_FAILURE_SECONDS || state.getBool("noted", false) || quietNow())) return;
 
   String when;
-  if (since) {
+  if (asked && clockSet()) {
+    when = " at " + timeOfDay(now);
+  } else if (since) {
     char day[16];
     time_t start = since;
     strftime(day, sizeof day, " since %A", localtime(&start));
     when = day;
   }
-  String footer = wifi ? "Offline" + when + ". Hold the back button to reconnect."
+  String footer = wifi ? (asked ? "No Wi-Fi" : "Offline") + when + ". Hold the back button to reconnect."
                        : "No word from BirdWeather" + when + ".";
   String signature = state.getString("sig", "");
   uint32_t seed = state.getUInt("seed", 1);
+  int64_t refreshed = state.getLong64("refreshed", 0);
   state.end();
   Serial.println(footer);
   if (draw(last, seed, footer, signature)) {
     state.begin("state");
     state.putBool("noted", true);
+    state.putLong64("refreshed", refreshed);  // the next picture need not wait for this one
   }
 }
 
@@ -543,6 +613,7 @@ void redrawBattery() {
 
 // Joins the saved network and asks the network for the time.
 bool connect(bool &networkTime) {
+  WiFi.setHostname(HOME_NAME);
   WiFi.mode(WIFI_STA);
   // A home with several access points: join the one heard best, not the first found.
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
@@ -576,8 +647,9 @@ void finish(const String &what) {
 // `redraw` draws the picture even if the birds have not changed, so a press
 // of the button always shows that something happened. `cable` says a charger
 // was just connected, disconnected or finished, which the picture has to show
-// even if the network is down.
-void run(bool redraw, bool cable = false) {
+// even if the network is down. False if it was.
+bool run(bool redraw, bool cable = false) {
+  bool someoneWaits = redraw || cable;
   lowDecided = -1;
   levelAtWake = batteryLevel();
   report::charging(watch.charging);
@@ -593,6 +665,7 @@ void run(bool redraw, bool cable = false) {
     state.begin("state", true);
     if (lowBattery() != state.getBool("lowShown", false)) redraw = true;
     newArt = state.getBool("newArt", false);
+    redraw |= state.getBool("drawNow", false);
   }
   // Other artwork does not wait for the gap between redraws, only for the
   // hours an owner has set. It is a long download: not on a low battery, and
@@ -603,7 +676,7 @@ void run(bool redraw, bool cable = false) {
   bool unproven = trial && !trialOnline;
   if (!redraw && !art && !unproven && !redrawAllowed()) {
     finish("not time to redraw yet; skip");
-    return;
+    return true;
   }
   bool networkTime = false;
   if (!connect(networkTime)) {
@@ -611,15 +684,15 @@ void run(bool redraw, bool cable = false) {
     // Details that have never worked are most likely a mistyped password.
     if (!settings.verified && !BENCH_BUILD) setupMode();
     else if (cable) redrawBattery();
-    else noteFailure(true);
-    return;
+    else noteFailure(true, someoneWaits);
+    return false;
   }
   if (!settings.verified) {
     settings.verified = true;
     settings.save();
   }
-  // Someone who has just moved the cable is watching: updates can wait.
-  if (clockSet() && !cable && mayUpdate) checkForUpdate(pack, artNow());  // restarts if it installs anything
+  // Someone at the frame gets to see their birds first: attend() looks after.
+  if (clockSet() && !someoneWaits && mayUpdate) checkForUpdate(pack, artNow());  // restarts if it installs anything
   if (unproven) trialOnline = updatesReachable();
 
   Picture picture;
@@ -627,9 +700,10 @@ void run(bool redraw, bool cable = false) {
   if (!(year && fetchYear(settings, pack, year, picture.birds, picture.year)) && !fetchBirds(settings, pack, picture.birds)) {
     finish("bird lookup failed");
     if (cable) redrawBattery();
-    else noteFailure(false);
-    return;
+    else noteFailure(false, someoneWaits);
+    return true;
   }
+  picture.asOf = time(nullptr);
   resolveTimezone(settings, postalState());
   String signature = signatureOf(picture);
   Preferences state;
@@ -642,11 +716,11 @@ void run(bool redraw, bool cable = false) {
   bool healDue = clockSet() && time(nullptr) - state.getLong64("refreshed", 0) >= HEAL_HOURS * 3600;
   if (quietNow() && !redraw) {
     finish("quiet hours; skip");
-    return;
+    return true;
   }
   if (!changed && !healDue) {
     finish("no change; skip");
-    return;
+    return true;
   }
   Serial.printf("refresh: %s, %u birds\n", changed ? "changed" : "heal", unsigned(picture.birds.size()));
   uint32_t seed = esp_random();
@@ -660,10 +734,42 @@ void run(bool redraw, bool cable = false) {
     finish("panel updated");
     state.begin("state");
     if (newArt) state.remove("newArt");
+    state.remove("drawNow");
     state.putBool("lowShown", low);
   } else {
     finish(String("drawing failed; panel: ") + el133uf1::lastReport());
   }
+  return true;
+}
+
+String lookForUpdate(const std::function<void()> &installing) {
+  if (trial) return "just installed and still settling in";
+  switch (checkForUpdate(pack, artNow(), true, installing)) {
+    case Looked::NO_ANSWER: return "could not check for updates";
+    case Looked::FAILED: return "could not install an update";
+    default: return "up to date";
+  }
+}
+
+// Someone has pressed the button or plugged a cable in, and now has their
+// picture. While they are at it, installs any update, then keeps the web page
+// up on the home network for a few minutes. True if the picture should be drawn
+// again: they pressed the button, or left the alignment rulers on the panel.
+bool attend() {
+  bool networkTime;
+  if (lowBattery() || !settings.verified || (WiFi.status() != WL_CONNECTED && !connect(networkTime))) return false;
+  restartIfHung(false);
+  bool rulers = false;
+  PageHooks page = {batteryLine(), [&] { rulers = showRulers(); }, startAgain};
+  page.updates = lookForUpdate(nullptr);
+  page.update = [](const std::function<void()> &installing) {
+    tryAgain();
+    return lookForUpdate(installing);
+  };
+  page.pressed = [] { return digitalRead(BUTTON) == LOW; };
+  bool pressed = runAtHome(settings, page);
+  restartIfHung(true);
+  return pressed || rulers;
 }
 
 // Tell the report server, if this build has one, how the wake went. A wake
@@ -710,6 +816,7 @@ void setup() {
     setenv("TZ", settings.timezone.c_str(), 1);
     tzset();
   }
+  noteVersion();
   pack = mapPack();
   bool newFirmware = report::firmwareChanged();
 #ifdef BENCH
@@ -740,9 +847,15 @@ void setup() {
   // a frame whose cover is off.
   bool held = buttonHeld();
   if (held || (powerUp && doubleReset()) || !settings.complete()) setupMode();
-  if (settings.complete()) run(pressed, cable != charge::NOTHING);
+  bool online = settings.complete() && run(pressed, cable != charge::NOTHING);
   const char *events[] = {"wake", "charging started", "charging stopped", "battery full"};
   sendReport(newFirmware ? "new firmware" : events[cable], BENCH_BUILD || newFirmware || cable != charge::NOTHING);
+  if (online && (pressed || cable == charge::STARTED)) {
+    while (attend()) {
+      if (buttonHeld()) setupMode();
+      else run(true);
+    }
+  }
   deepSleep();
 }
 

@@ -92,7 +92,12 @@ jobs:
 
       # The setup page lists the sets, so the list goes in before the build.
       - name: Build firmware
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
+          # The version the frame shows its owner.
+          [[ "$TAG" =~ ^v[0-9][0-9A-Za-z.]*$ ]] || { echo "::error::$TAG is not a version tag"; exit 1; }
+          export PLATFORMIO_BUILD_FLAGS="-D FRAME_VERSION=${TAG#v}"
           mkdir -p sets
           tools/publish.py sets sets
           cd firmware && uvx --from 'platformio>=6.1,<7' platformio run -e standalone

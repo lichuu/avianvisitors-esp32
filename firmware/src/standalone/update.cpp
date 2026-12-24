@@ -4,7 +4,8 @@
 
 #if !__has_include("update_config.h")
 
-void checkForUpdate(const uint8_t *, const char *) {}
+Looked checkForUpdate(const uint8_t *, const char *, bool, const std::function<void()> &) { return Looked::NOTHING_NEW; }
+void tryAgain() {}
 void checkSoon() {}
 bool artworkDue(const char *) { return false; }
 bool updatesReachable() { return true; }
@@ -27,7 +28,9 @@ const char *updateUrl() { return ""; }
 
 namespace {
 
-constexpr int64_t CHECK_SECONDS = 24 * 3600;
+// The frame looks when it is online for the birds anyway, which is about every
+// three hours unless its owner chose otherwise.
+constexpr int64_t CHECK_SECONDS = 150 * 60;
 constexpr int MAX_TRIES = 3;
 
 // The connection is encrypted but its certificate is not checked: what makes
@@ -90,50 +93,61 @@ bool readBody(Download &d, size_t size, Sink sink) {
   return done == size;
 }
 
-void installFirmware(JsonVariant entry) {
+// False if there was something to install and it did not go in. If it does,
+// this does not return.
+bool installFirmware(JsonVariant entry, const std::function<void()> &installing) {
   String md5 = entry["md5"] | "";
   size_t size = entry["size"] | 0;
   Preferences state;
   state.begin("update");
-  // Each build gets a few tries, so a dropped download is not the end of it,
-  // but one that will not install cannot loop for ever.
-  if (md5.length() != 32 || md5 == ESP.getSketchMD5()) return;
+  // Each build gets a few tries, so one that will not install, or that had to
+  // be sent back, cannot loop for ever.
+  if (md5.length() != 32 || md5 == ESP.getSketchMD5()) return true;
   int tries = md5 == state.getString("tried", "") ? state.getInt("tries", 1) : 0;
-  if (tries >= MAX_TRIES) return;
+  if (tries >= MAX_TRIES) return false;
   state.putString("tried", md5);
   state.putInt("tries", tries + 1);
   Serial.printf("update: installing firmware %s\n", md5.c_str());
+  if (installing) installing();
   Download d(entry["file"] | "");
-  if (!d.ok() || size_t(d.size) != size || !Update.begin(size)) return;
+  if (!d.ok() || size_t(d.size) != size) {
+    state.putInt("tries", tries);  // the network's doing, not this build's
+    return false;
+  }
+  if (!Update.begin(size)) return false;
   Update.setMD5(md5.c_str());
   bool written = readBody(d, size, [](uint8_t *data, size_t n, size_t) { return Update.write(data, n) == n; });
   if (written && Update.end()) ESP.restart();
+  if (!written) state.putInt("tries", tries);
   Update.abort();
   Serial.printf("update: firmware not installed: %s\n", Update.errorString());
+  return false;
 }
 
 // There is only room for one pack, so this replaces it in place. If it is cut
 // short the frame has no artwork until the next wake, which finds the pack
 // unreadable and comes straight back here.
-void installPack(JsonVariant entry, const uint8_t *pack) {
+// Returns as installFirmware() does.
+bool installPack(JsonVariant entry, const uint8_t *pack, const std::function<void()> &installing) {
   String id = entry["id"] | "", md5 = entry["md5"] | "";
   size_t size = entry["size"] | 0;
-  if ((entry["format"] | 0) != collage::PACK_FORMAT || id.length() != 32) return;
+  if ((entry["format"] | 0) != collage::PACK_FORMAT || id.length() != 32) return true;
   if (pack) {
     char have[33];
     for (int i = 0; i < 16; i++) snprintf(have + i * 2, 3, "%02x", collage::packId(pack)[i]);
-    if (id == have) return;
+    if (id == have) return true;
   }
   const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "assets");
-  if (!part || size == 0 || size > part->size) return;
+  if (!part || size == 0 || size > part->size) return true;
+  if (installing) installing();
   Download d(entry["file"] | "");
-  if (!d.ok() || size_t(d.size) != size) return;
+  if (!d.ok() || size_t(d.size) != size) return false;
   Serial.printf("update: installing artwork %s\n", id.c_str());
   // Erase a megabyte at a time so the watchdog sees the task breathe.
   constexpr size_t STEP = 1 << 20;
   size_t erase = (size + SPI_FLASH_SEC_SIZE - 1) / SPI_FLASH_SEC_SIZE * SPI_FLASH_SEC_SIZE;
   for (size_t at = 0; at < erase; at += STEP) {
-    if (esp_partition_erase_range(part, at, min(STEP, erase - at)) != ESP_OK) return;
+    if (esp_partition_erase_range(part, at, min(STEP, erase - at)) != ESP_OK) return false;
     delay(1);
   }
   MD5Builder digest;
@@ -153,6 +167,7 @@ void installPack(JsonVariant entry, const uint8_t *pack) {
     state.putBool("newArt", true);  // worth a redraw: see run()
   }
   ESP.restart();
+  return false;
 }
 
 }  // namespace
@@ -163,6 +178,12 @@ void checkSoon() {
   Preferences state;
   state.begin("update");
   state.remove("checked");
+}
+
+void tryAgain() {
+  Preferences state;
+  state.begin("update");
+  state.remove("tried");
 }
 
 bool artworkDue(const char *art) {
@@ -176,21 +197,21 @@ bool updatesReachable() {
   return fetchManifest(manifest);
 }
 
-void checkForUpdate(const uint8_t *pack, const char *art) {
+Looked checkForUpdate(const uint8_t *pack, const char *art, bool asked, const std::function<void()> &installing) {
   Preferences state;
   state.begin("update");
   int64_t now = time(nullptr);
-  if (pack && !artworkDue(art) && now - state.getLong64("checked", 0) < CHECK_SECONDS) return;
+  if (pack && !asked && !artworkDue(art) && now - state.getLong64("checked", 0) < CHECK_SECONDS) return Looked::NOT_YET;
   state.putLong64("checked", now);
   state.end();
   JsonDocument manifest;
   if (!fetchManifest(manifest)) {
     Serial.println("update: no manifest to be had");
-    return;
+    return Looked::NO_ANSWER;
   }
   Serial.printf("update: manifest offers version %s\n", manifest["version"] | "?");
   // Firmware first: a new pack format needs the firmware that reads it.
-  if (pack) installFirmware(manifest["firmware"]);
+  bool fine = !pack || installFirmware(manifest["firmware"], installing);
   state.begin("update");
   state.putString("art", art);
   state.end();
@@ -200,11 +221,12 @@ void checkForUpdate(const uint8_t *pack, const char *art) {
     // A set the feed has dropped: keep the pack the frame has rather than
     // swap the owner's choice for the built-in art.
     if (artwork.isNull()) {
-      if (pack) return;
+      if (pack) return fine ? Looked::NOTHING_NEW : Looked::FAILED;
       artwork = manifest["assets"];
     }
   }
-  installPack(artwork, pack);
+  fine &= installPack(artwork, pack, installing);
+  return fine ? Looked::NOTHING_NEW : Looked::FAILED;
 }
 
 #endif

@@ -1,6 +1,7 @@
 #include "portal.h"
 
 #include <DNSServer.h>
+#include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <WebServer.h>
@@ -17,13 +18,18 @@ namespace {
 
 constexpr char NETWORK[] = "Avian Frame";
 constexpr uint32_t IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+// On the home network the frame waits only a little while for a visit: it is
+// on its battery, and does not notice a cable until it sleeps.
+constexpr uint32_t NO_VISIT_MS = 3 * 60 * 1000, LAST_VISIT_MS = 5 * 60 * 1000;
 
 Settings fromForm(WebServer &form, Settings next) {
   bool wasUpsideDown = next.upsideDown;
   String typed = form.arg("ssid2");
   typed.trim();
+  String wasOn = next.ssid;
   next.ssid = typed.length() ? typed : form.arg("ssid");
-  next.password = form.arg("password");
+  // The page does not show the saved password. Left empty, it stays as it is.
+  if (form.arg("password").length() || next.ssid != wasOn) next.password = form.arg("password");
   next.useStation = form.arg("source") == "station";
   next.zip = form.arg("zip");
   next.zip.trim();
@@ -62,7 +68,6 @@ Settings fromForm(WebServer &form, Settings next) {
     next.matLeft = 1200 - before.matRight, next.matRight = 1200 - before.matLeft;
     next.matTop = 1600 - before.matBottom, next.matBottom = 1600 - before.matTop;
   }
-  next.verified = false;
   return next;
 }
 
@@ -112,12 +117,14 @@ int relayTile(int z, int x, int y, WebServer *server) {
   return left ? -1 : size;
 }
 
-// Joins the owner's Wi-Fi (the frame's own network stays up), asks BirdWeather
-// for the stations near a postal code, and returns the page's JSON.
-static String findStations(const String &ssid, const String &password, const String &zip, const String &country) {
+namespace {
+
+// Asks BirdWeather for the stations near a postal code and returns the page's
+// JSON. Given a network, joins that first (the frame's own stays up).
+String findStations(const String &ssid, const String &password, const String &zip, const String &country) {
   JsonDocument out;
   out["state"] = "done";
-  if (WiFi.status() != WL_CONNECTED || WiFi.SSID() != ssid) {
+  if (ssid.length() && (WiFi.status() != WL_CONNECTED || WiFi.SSID() != ssid)) {
     WiFi.begin(ssid.c_str(), password.c_str());
     uint32_t start = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) delay(100);
@@ -146,9 +153,167 @@ static String findStations(const String &ssid, const String &password, const Str
   return text;
 }
 
-void runPortal(Settings &settings, const std::function<void()> &drawRulers) {
+// The page and everything it asks for, on either network. What is slow is
+// only noted by its request and done in step(), while the page polls.
+class Pages {
+ public:
+  WebServer server{80};
+  uint32_t lastVisit = millis();
+  bool visited = false;
+
+  Pages(Settings &current, const PageHooks &hooks, bool home, const std::vector<String> &found = {})
+      : settings(current), frame(hooks), atHome(home), networks(found), updates(hooks.updates) {
+    static const char *headers[] = {"Origin"};
+    server.collectHeaders(headers, 1);
+    on("/", HTTP_GET, [this] { server.send(200, "text/html", setupPage(settings, networks, {atHome, frame.battery, updates})); });
+    on("/save", HTTP_POST, [this] { save(); });
+    // "Find stations": see STATION_PICKER in setup_page.cpp.
+    on("/stations", HTTP_POST, [this] {
+      // At home the frame is on the right network already.
+      lookupSsid = atHome ? String() : server.arg("ssid");
+      lookupPassword = server.arg("password");
+      if (!lookupPassword.length() && lookupSsid == settings.ssid) lookupPassword = settings.password;
+      lookupZip = server.arg("zip");
+      lookupCountry = server.arg("country");
+      lookupCountry.toLowerCase();
+      if (lookupCountry.length() != 2) lookupCountry = "us";
+      lookupResult = "{\"state\":\"working\"}";
+      lookupPending = true;
+      server.send(202, "application/json", lookupResult);
+    });
+    on("/stations", HTTP_GET, [this] { server.send(200, "application/json; charset=utf-8", lookupResult); });
+    on("/rulers", HTTP_POST, [this] {
+      rulersPending = true;
+      server.send(202, "text/plain", "");
+    });
+    on("/tile", HTTP_GET, [this] {
+      int z = server.arg("z").toInt(), x = server.arg("x").toInt(), y = server.arg("y").toInt();
+      bool sane = z >= 3 && z <= 15 && x >= 0 && y >= 0 && x < (1 << z) && y < (1 << z);
+      if (!sane || WiFi.status() != WL_CONNECTED || relayTile(z, x, y, &server) < 0) {
+        server.send(sane ? 502 : 400, "text/plain", "");
+      }
+    });
+    if (atHome) {
+      on("/update", HTTP_POST, [this] {
+        updatePending = true;
+        updateState = "checking";
+        sendUpdateState();
+      });
+      on("/update", HTTP_GET, [this] { sendUpdateState(); });
+    }
+  }
+
+  // Answers whoever is asking, then does what they asked for.
+  void step() {
+    server.handleClient();
+    if (lookupPending) {
+      lookupPending = false;
+      lookupResult = findStations(lookupSsid, lookupPassword, lookupZip, lookupCountry);
+      lastVisit = millis();
+    }
+    if (rulersPending) {
+      rulersPending = false;
+      frame.drawRulers();
+      lastVisit = millis();
+    }
+    if (updatePending) {
+      updatePending = false;
+      updates = frame.update([this] {
+        updateState = "installing";
+        answerFor(4000);  // until the page has asked how it is going
+      });
+      updateState = "done";
+      lastVisit = millis();
+    }
+    if (saved) {
+      answerFor(1500);  // until the confirmation has reached the phone
+      frame.startAgain();
+    }
+  }
+
+ private:
+  Settings &settings;
+  const PageHooks &frame;
+  const bool atHome;
+  const std::vector<String> networks;
   String lookupSsid, lookupPassword, lookupZip, lookupCountry, lookupResult = "{\"state\":\"idle\"}";
-  bool lookupPending = false, rulersPending = false;
+  String updates;
+  const char *updateState = "done";
+  bool lookupPending = false, rulersPending = false, updatePending = false, saved = false;
+
+  void on(const char *path, HTTPMethod method, std::function<void()> answer) {
+    server.on(path, method, [this, answer] {
+      if (atHome && !fromHere()) return;
+      lastVisit = millis();
+      visited = true;
+      answer();
+    });
+  }
+
+  // On the home network any web page open on a phone there can send requests
+  // this way. Turns away those that did not come from the frame's own page,
+  // and any under a name the frame does not know: a site can point its name
+  // at this address to read the settings, which say where the owner lives.
+  bool fromHere() {
+    String host = server.hostHeader(), name = host.substring(0, host.indexOf(':') < 0 ? host.length() : host.indexOf(':'));
+    name.toLowerCase();
+    IPAddress address;
+    if (!address.fromString(name) && name.indexOf('.') >= 0 && !name.endsWith(".local")) {
+      server.sendHeader("Location", "http://" + WiFi.localIP().toString() + "/");
+      server.send(302, "text/plain", "");
+      return false;
+    }
+    String origin = server.header("Origin");
+    if (!origin.length() || origin.equalsIgnoreCase("http://" + host)) return true;
+    server.send(403, "text/plain", "");
+    return false;
+  }
+
+  void answerFor(uint32_t ms) {
+    for (uint32_t start = millis(); millis() - start < ms; delay(5)) server.handleClient();
+  }
+
+  void sendUpdateState() {
+    JsonDocument out;
+    out["state"] = updateState;
+    out["text"] = updates;
+    String text;
+    serializeJson(out, text);
+    server.send(200, "application/json; charset=utf-8", text);
+  }
+
+  void save() {
+    Settings next = fromForm(server, settings);
+    if (!next.complete()) {
+      server.send(400, "text/html",
+                  messagePage("Almost", "<p>Choose a Wi-Fi network and enter a postal code or station number.</p>"
+                                        "<p><a href=/>Back</a></p>"));
+      return;
+    }
+    if (next.art != settings.art || next.holidayArt != settings.holidayArt) checkSoon();  // fetch the chosen artwork at the first wake
+    bool sameWiFi = next.ssid == settings.ssid && next.password == settings.password;
+    // These details are what the page came over, so they work.
+    next.verified = atHome && sameWiFi;
+    settings = next;
+    settings.save();
+    String html = "<p>The frame will draw your birds in about a minute.</p>";
+    if (!next.verified) {
+      html = "<p>The frame is joining <b>" + escapeHtml(settings.ssid) +
+             "</b> and will draw your birds in about a minute.</p><p>If the setup screen comes back, the Wi-Fi password "
+             "was not accepted: join <b>Avian Frame</b> again and re-enter it.</p>";
+    }
+    if (!atHome) {
+      html += String("<p>To change anything later, press the button on the back. Once the picture has changed, open <b>") +
+              HOME_NAME + ".local</b> on a phone on the same Wi-Fi.</p>";
+    }
+    server.send(200, "text/html", messagePage("Saved", html));
+    saved = true;
+  }
+};
+
+}  // namespace
+
+void runPortal(Settings &settings, const PageHooks &frame) {
   WiFi.mode(WIFI_AP_STA);
   std::vector<String> networks;
   int found = WiFi.scanNetworks();
@@ -162,92 +327,36 @@ void runPortal(Settings &settings, const std::function<void()> &drawRulers) {
   // Answering every name with this address is what makes a phone pop the page up.
   DNSServer dns;
   dns.start(53, "*", address);
-  WebServer server(80);
-  uint32_t lastVisit = millis();
-  bool saved = false;
-
-  server.on("/", HTTP_GET, [&] {
-    lastVisit = millis();
-    server.send(200, "text/html", setupPage(settings, networks));
+  Pages pages(settings, frame, false, networks);
+  pages.server.onNotFound([&] {
+    pages.server.sendHeader("Location", "http://" + address.toString() + "/");
+    pages.server.send(302, "text/plain", "");
   });
-  server.on("/save", HTTP_POST, [&] {
-    lastVisit = millis();
-    Settings next = fromForm(server, settings);
-    if (!next.complete()) {
-      server.send(400, "text/html",
-                  messagePage("Almost", "<p>Choose a Wi-Fi network and enter a postal code or station number.</p>"
-                                        "<p><a href=/>Back</a></p>"));
-      return;
-    }
-    if (next.art != settings.art || next.holidayArt != settings.holidayArt) checkSoon();  // fetch the chosen artwork at the first wake
-    settings = next;
-    settings.save();
-    server.send(200, "text/html",
-                messagePage("Saved", "<p>The frame is joining <b>" + escapeHtml(settings.ssid) +
-                                         "</b> and will draw your birds in about a minute.</p><p>If the setup screen "
-                                         "comes back, the Wi-Fi password was not accepted: join <b>Avian Frame</b> "
-                                         "again and re-enter it.</p>"));
-    saved = true;
-  });
-  // "Find stations": answer at once, do the slow part in the loop below, and
-  // let the page poll. See STATION_PICKER in setup_page.cpp.
-  server.on("/stations", HTTP_POST, [&] {
-    lastVisit = millis();
-    lookupSsid = server.arg("ssid");
-    lookupPassword = server.arg("password");
-    lookupZip = server.arg("zip");
-    lookupCountry = server.arg("country");
-    lookupCountry.toLowerCase();
-    if (lookupCountry.length() != 2) lookupCountry = "us";
-    lookupResult = "{\"state\":\"working\"}";
-    lookupPending = true;
-    server.send(202, "application/json", lookupResult);
-  });
-  server.on("/stations", HTTP_GET, [&] {
-    lastVisit = millis();
-    server.send(200, "application/json; charset=utf-8", lookupResult);
-  });
-  // The panel takes half a minute to draw: answer first, draw in the loop below.
-  server.on("/rulers", HTTP_POST, [&] {
-    lastVisit = millis();
-    rulersPending = true;
-    server.send(202, "text/plain", "");
-  });
-  server.on("/tile", HTTP_GET, [&] {
-    lastVisit = millis();
-    int z = server.arg("z").toInt(), x = server.arg("x").toInt(), y = server.arg("y").toInt();
-    bool sane = z >= 3 && z <= 15 && x >= 0 && y >= 0 && x < (1 << z) && y < (1 << z);
-    if (!sane || WiFi.status() != WL_CONNECTED || relayTile(z, x, y, &server) < 0) {
-      server.send(sane ? 502 : 400, "text/plain", "");
-    }
-  });
-  server.onNotFound([&] {
-    server.sendHeader("Location", "http://" + address.toString() + "/");
-    server.send(302, "text/plain", "");
-  });
-  server.begin();
+  pages.server.begin();
   Serial.printf("setup page on Wi-Fi \"%s\", http://%s/\n", NETWORK, address.toString().c_str());
-
-  while (millis() - lastVisit < IDLE_TIMEOUT_MS) {
+  while (millis() - pages.lastVisit < IDLE_TIMEOUT_MS) {
     dns.processNextRequest();
-    server.handleClient();
-    if (lookupPending) {
-      lookupPending = false;
-      lookupResult = findStations(lookupSsid, lookupPassword, lookupZip, lookupCountry);
-      lastVisit = millis();
-    }
-    if (rulersPending) {
-      rulersPending = false;
-      drawRulers();
-      lastVisit = millis();
-    }
-    if (saved) {
-      delay(1500);  // let the confirmation page reach the phone
-      ESP.restart();
-    }
+    pages.step();
     delay(2);
   }
-  server.stop();
+  pages.server.stop();
   dns.stop();
   WiFi.softAPdisconnect(true);
+}
+
+bool runAtHome(Settings &settings, const PageHooks &frame) {
+  if (MDNS.begin(HOME_NAME)) MDNS.addService("http", "tcp", 80);
+  Pages pages(settings, frame, true);
+  pages.server.begin();
+  Serial.printf("page at http://%s.local/ and http://%s/\n", HOME_NAME, WiFi.localIP().toString().c_str());
+  bool pressed = false;
+  while (!pressed && WiFi.status() == WL_CONNECTED &&
+         millis() - pages.lastVisit < (pages.visited ? LAST_VISIT_MS : NO_VISIT_MS)) {
+    pages.step();
+    pressed = frame.pressed();
+    delay(10);
+  }
+  pages.server.stop();
+  MDNS.end();
+  return pressed;
 }

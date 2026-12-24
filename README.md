@@ -91,10 +91,18 @@ enter a postal code, and save. The KEY1 button (under the press-tab marked
 REFRESH on the printed back) checks for birds at once; held for three seconds, or held while
 powering up, it brings the setup page back. Two quick resets do the same.
 
-A small line under the collage says when it was drawn ("as of Nov 27"). If
-the frame cannot reach its Wi-Fi or BirdWeather for three days it redraws the
-same picture once with a note saying so, and drops the note as soon as it is
-back. The time zone for quiet hours and that date is worked out from the
+A short press also wakes the frame for a few minutes, as does plugging a cable
+in. Once the picture has changed, the same page is on the home network at
+**http://avian-frame.local/**, with the battery, the version and a button to
+check for updates. If a phone does not know that name, use the address the
+router lists for `avian-frame`. The frame answers for three minutes, or five
+after the last visit, then goes back to sleep. Neither page shows the saved
+Wi-Fi password, and at home it turns away requests from other web sites.
+
+A small line under the collage says when it was drawn ("as of Nov 27, 3:12
+pm"). If the frame cannot reach its Wi-Fi or BirdWeather for three days it
+redraws the same picture once with a note saying so, and drops the note as soon
+as it is back. After a press of the button it says so at once. The time zone for quiet hours and that date is worked out from the
 postal code's state in the US and from the connection's location elsewhere;
 More options on the setup page overrides it.
 
@@ -138,7 +146,8 @@ and redeploys the Pages site. The site has two jobs:
 
 - a web installer: plug a frame in, click install, and Chrome or Edge writes
   the firmware and artwork in one go;
-- `ota/`, the feed frames poll. Once a day a frame fetches `manifest.json`,
+- `ota/`, the feed frames poll. About every three hours, and whenever its button
+  is pressed or a cable goes in, a frame fetches `manifest.json`,
   checks its signature against the key in `firmware/include/update_config.h`,
   and installs whatever is newer. An unreachable site changes nothing.
 

@@ -24,7 +24,7 @@ void benchStatus() {
 #endif
   Preferences note;
   note.begin("bench", true);
-  Serial.printf("build: bench '%s', drawing revision %d, firmware %s\n", BUILD_TAG, DRAWING_REVISION, ESP.getSketchMD5().c_str());
+  Serial.printf("build: %s, bench '%s', drawing revision %d, firmware %s\n", VERSION, BUILD_TAG, DRAWING_REVISION, ESP.getSketchMD5().c_str());
   Serial.printf("updates: from %s; %s\n", updateUrl(), note.getString("change", "this firmware arrived over USB").c_str());
   note.end();
   Serial.printf("pack: %s\n", pack ? "ok" : "MISSING");
@@ -157,7 +157,7 @@ void benchNoteFirmware() {
         error = "no asset pack in flash";
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup | rulers");
-        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | watch <seconds> | update [forget] | report | page | portal | clear | erase | sleep | reboot");
+        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | watch <seconds> | update [forget] | report | page | portal | home | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown align (l,r,t,b) art holidayArt (set ids)");
         Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour batteryMah report");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
@@ -174,7 +174,7 @@ void benchNoteFirmware() {
       } else if (command == "birds") {
         // Draw a given list without the network: "Cyanocitta cristata=251;Corvus brachyrhynchos=51"
         rest.replace(';', '\n');
-        Picture picture = {birdsFrom(rest), ""};
+        Picture picture = {birdsFrom(rest), "", 0};
         if (picture.birds.empty()) error = "give birds as Genus species=count;... (a * after the count marks a new one)";
         else if (!draw(picture, 1, "bench", "bench")) error = "draw failed";
       } else if (command == "setup") {
@@ -191,7 +191,7 @@ void benchNoteFirmware() {
       } else if (command == "page") {
         // The setup page as the portal would serve it, between two marker lines.
         Serial.println("PAGE-BEGIN");
-        Serial.println(setupPage(settings, {settings.ssid.length() ? settings.ssid : String("Home Wi-Fi"), "Neighbour"}));
+        Serial.println(setupPage(settings, {settings.ssid.length() ? settings.ssid : String("Home Wi-Fi"), "Neighbour"}, {false, batteryLine(), ""}));
         Serial.println("PAGE-END");
       } else if (command == "stations") {
         // stations <postal code> [country]: what "Find stations" would list. Needs Wi-Fi.
@@ -234,7 +234,7 @@ void benchNoteFirmware() {
           Serial.printf("  %lu ms: %d mV, steady %d mV\n", millis(), quick, steady);
         }
       } else if (command == "update") {
-        // update          look for an update now, whatever the once-a-day limit says
+        // update          look for an update now, however recent the last look
         // update forget   only forget the last look, so the next real wake looks
         Preferences p;
         p.begin("update");
@@ -287,7 +287,13 @@ void benchNoteFirmware() {
         el133uf1::probe(Serial);
       } else if (command == "portal") {
         Serial.println("serving the setup page on the 'Avian Frame' network; restarts when saved");
-        runPortal(settings, [] { showRulers(); });
+        runPortal(settings, {batteryLine(), [] { showRulers(); }, startAgain});
+      } else if (command == "home") {
+        // The page on the home network, as after a press of the button.
+        bool networkTime = false;
+        settings.verified = true;
+        if (!connect(networkTime)) error = "could not join Wi-Fi";
+        else Serial.println(attend() ? "the button was pressed" : "nobody came, or not for a while");
       } else if (command == "clear" || command == "erase") {
         // 'clear' forgets what is on the glass; 'erase' forgets the owner's settings too.
         Preferences p;

@@ -1,8 +1,7 @@
 #include "setup_page.h"
 
 #include "art_sets.h"
-
-#include "battery.h"
+#include "version.h"
 
 namespace {
 
@@ -30,7 +29,7 @@ input[type=text],input[type=password],input[type=number],select{display:block;wi
 label.c{font-weight:400}details{margin:6px 0 14px}summary{cursor:pointer;color:#6d6a5e;margin-bottom:14px}small{display:block;font-weight:400;color:#6d6a5e;margin-top:3px}
 .row{display:flex;gap:14px}.row label{flex:1}
 button{width:100%;margin-top:12px;padding:13px;font:inherit;border:0;border-radius:4px;background:#1a1a1c;color:#efece0}
-p.batt{margin:-12px 0 18px;color:#6d6a5e}
+p.status{margin:0 0 6px;color:#6d6a5e}h1+p.status{margin-top:-12px}p.status+button{margin-top:8px}
 button.second{margin:0 0 14px;background:none;color:#1a1a1c;border:1px solid #1a1a1c}
 #found{margin:0 0 10px;color:#6d6a5e}#map .view{position:relative;overflow:hidden;background:#e4e1d5;border:1px solid #d3cfbf;border-radius:6px}
 #map img{position:absolute;width:256px;height:256px}#map svg{position:absolute;inset:0;width:100%;height:100%}
@@ -50,6 +49,7 @@ constexpr char STATION_PICKER[] PROGMEM = R"(<script>
 (function () {
   var form = document.forms[0], find = document.getElementById('find'), found = document.getElementById('found');
   var map = document.getElementById('map'), list = document.getElementById('list'), stations = [], waiting = 0;
+  var home = !!document.getElementById('update');
   function say(text) { found.hidden = false; found.textContent = text; }
   function choose(id) {
     form.station.value = id;
@@ -123,19 +123,43 @@ constexpr char STATION_PICKER[] PROGMEM = R"(<script>
     x.open('GET', '/stations'); x.send();
   }
   function again() {
-    if (++waiting > 40) { find.disabled = false; say('The frame did not answer. Check you are still on the Avian Frame network and try again.'); return; }
+    if (++waiting > 40) { find.disabled = false; say('The frame did not answer. ' + (home ? 'Press the button on its back' : 'Check you are still on the Avian Frame network') + ' and try again.'); return; }
     setTimeout(poll, 1500);
   }
   find.addEventListener('click', function () {
     var ssid = form.ssid2.value.trim() || form.ssid.value, zip = form.zip.value.trim();
     if (!ssid || !zip) { say('Choose your Wi-Fi and enter a postal code first.'); return; }
     find.disabled = true; waiting = 0; map.textContent = ''; list.textContent = '';
-    say('Joining your Wi-Fi and asking BirdWeather. This takes about twenty seconds, and your phone may drop off the Avian Frame network for a moment.');
+    say(home ? 'Asking BirdWeather.' : 'Joining your Wi-Fi and asking BirdWeather. This takes about twenty seconds, and your phone may drop off the Avian Frame network for a moment.');
     var x = new XMLHttpRequest(), body = ['ssid=' + encodeURIComponent(ssid), 'password=' + encodeURIComponent(form.password.value),
       'zip=' + encodeURIComponent(zip), 'country=' + encodeURIComponent(form.country.value)].join('&');
     x.timeout = 4000; x.onload = x.onerror = x.ontimeout = again;
     x.open('POST', '/stations'); x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded'); x.send(body);
   });
+})();
+</script>)";
+
+// "Check for updates": the frame does not answer while it looks, so ask until it does.
+constexpr char UPDATE_BUTTON[] PROGMEM = R"(<script>
+(function () {
+  var button = document.getElementById('update'), text = document.getElementById('updates'), tries = 0;
+  function show(state) {
+    if (state.state === 'done') { text.textContent = ', ' + state.text; button.disabled = false; button.textContent = 'Check for updates'; }
+    else if (state.state === 'installing') { button.hidden = true; text.textContent = '. Installing an update: the frame will restart and redraw in a few minutes.'; }
+    else again();
+  }
+  function again() {
+    if (++tries > 30) { button.disabled = false; button.textContent = 'Check for updates'; text.textContent = '. The frame did not answer. Press the button on its back and try again.'; return; }
+    setTimeout(function () { ask('GET'); }, 1000);
+  }
+  function ask(method) {
+    var x = new XMLHttpRequest();
+    x.timeout = 4000;
+    x.onload = function () { var state; try { state = JSON.parse(x.responseText); } catch (e) { state = {}; } show(state); };
+    x.onerror = x.ontimeout = again;
+    x.open(method, '/update'); x.send();
+  }
+  button.onclick = function () { tries = 0; button.disabled = true; button.textContent = 'Checking'; ask('POST'); };
 })();
 </script>)";
 
@@ -170,14 +194,13 @@ String messagePage(const String &heading, const String &html) {
   return page;
 }
 
-String setupPage(const Settings &s, const std::vector<String> &networks) {
+String setupPage(const Settings &s, const std::vector<String> &networks, const PageStatus &status) {
   String html = FPSTR(STYLE);
-  html += "<main><p class=pre>Avian Visitors</p><h1>Set up your frame</h1>";
-  if (int mv = battery::millivolts()) {
-    int level = battery::percent(mv);
-    html += "<p class=batt>Battery about " + String(level) + "%" +
-            String(level < battery::LOW_PERCENT ? ": low, plug the cable in underneath" : "") + "</p>";
-  }
+  html += String("<main><p class=pre>Avian Visitors</p><h1>") + (status.atHome ? "Your frame" : "Set up your frame") + "</h1>";
+  if (status.battery.length()) html += "<p class=status>" + escapeHtml(status.battery) + "</p>";
+  html += String("<p class=status>Version ") + VERSION + "<span id=updates>" +
+          (status.updates.length() ? ", " + escapeHtml(status.updates) : String()) + "</span></p>";
+  if (status.atHome) html += "<button type=button id=update class=second>Check for updates</button>";
   html += "<form method=post action=/save>";
 
   html += "<h2>Wi-Fi</h2><label>Network<select name=ssid>";
@@ -192,7 +215,8 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
   // on its own (as the "next" field, and as a login's user name).
   html += "</select><small>The frame needs a 2.4 GHz network.</small></label>"
           "<label>Password<input type=password name=password autocomplete=off autocapitalize=none "
-          "autocorrect=off spellcheck=false value=\"" + escapeHtml(s.password) + "\"></label>"
+          "autocorrect=off spellcheck=false>" +
+          String(s.password.length() ? "<small>Leave empty to keep the saved one.</small>" : "") + "</label>"
           "<details><summary>My network is not in the list</summary><label>Its name<input type=text name=ssid2 "
           "autocomplete=off autocapitalize=none autocorrect=off spellcheck=false></label></details>";
 
@@ -273,6 +297,7 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
 
   html += "<button>Save and show my birds</button></form></main>";
   html += FPSTR(STATION_PICKER);
+  if (status.atHome) html += FPSTR(UPDATE_BUTTON);
   html += "<script>document.getElementById('rulers').onclick=function(){var b=this;b.disabled=true;"
           "b.textContent='Drawing: about half a minute';fetch('/rulers',{method:'POST'});"
           "setTimeout(function(){b.disabled=false;b.textContent='Draw the rulers on the frame'},40000)}</script>";
