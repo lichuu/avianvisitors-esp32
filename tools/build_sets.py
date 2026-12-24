@@ -33,6 +33,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CATALOG = "https://avianvisitors.com/api/bundles/catalog/community-v1.json"
 BUILT_IN_STYLE = "japanese-woodblock"
 WHOLE_REGION = 100   # sets with at least this many birds stand alone
+# Frames change to this set by themselves for the holidays (settings.h). It is
+# the built-in birds in Santa hats, so it takes the built-in pack's extra birds
+# too: hatless, but not missing for two weeks.
+WITH_MORE = "holiday-woodblock"
 NAME_CHARS = 60      # as much of a set's name as the setup page shows
 
 
@@ -86,6 +90,8 @@ def main():
             base += ["--bundle-cache", args.bundle_cache]
         if alone:
             base.append("--bundle-only")
+        if key == WITH_MORE:
+            base += ["--more", os.path.join(HERE, "more_birds.txt")]
         env = dict(os.environ, PACK_BUNDLES="")
         for extra in ([], ["--no-flight"]):
             print(f"== {key}: {name} {' '.join(extra)}", flush=True)

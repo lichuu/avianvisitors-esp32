@@ -33,6 +33,61 @@ LOOK = dict(xbias=1.0, ybias=1.2, count_exp=1.0, pad=1, label_min_px=11, small_f
 TILES_JS = """() => {
   const rect = e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
   const c = document.getElementById('collage');
+  // How badly a name's letters run together: 1 is as much as still reads well.
+  // On a textPath every letter stands on its own bit of the curve, so where the
+  // curve bends tightly they lean together. Two things are measured against the
+  // same name set straight: the share of the ink that two letters both cover,
+  // and how much of the gap between two words is left.
+  const SCALE = 4, MARGIN = 30, MOST_SHARED = 0.004, LEAST_GAP = 0.5;
+  const pen = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+  const measure = (font, letters) => {
+    const xs = letters.map(l => l.x), ys = letters.map(l => l.y);
+    const x0 = Math.min(...xs) - MARGIN, y0 = Math.min(...ys) - MARGIN;
+    const w = pen.canvas.width = Math.ceil((Math.max(...xs) + MARGIN - x0) * SCALE);
+    const h = pen.canvas.height = Math.ceil((Math.max(...ys) + MARGIN - y0) * SCALE);
+    const covers = new Uint8Array(w * h);
+    const words = [[]];  // the pixels of each word's letters
+    for (const l of letters) {
+      if (!l.text.trim()) { words.push([]); continue; }
+      pen.setTransform(1, 0, 0, 1, 0, 0);
+      pen.clearRect(0, 0, w, h);
+      pen.setTransform(SCALE, 0, 0, SCALE, (l.x - x0) * SCALE, (l.y - y0) * SCALE);
+      pen.rotate(l.turn * Math.PI / 180);
+      pen.font = font;
+      pen.fillText(l.text, 0, 0);
+      const px = pen.getImageData(0, 0, w, h).data;
+      const inked = i => px[i * 4 + 3] > 127;
+      for (let i = 0; i < covers.length; i++) {
+        if (!inked(i)) continue;
+        covers[i]++;
+        // Only a letter's outline can be the nearest part of it.
+        if (!(inked(i - 1) && inked(i + 1) && inked(i - w) && inked(i + w)))
+          words[words.length - 1].push([i % w, Math.floor(i / w)]);
+      }
+    }
+    let ink = 0, twice = 0;
+    for (const n of covers) { ink += n > 0; twice += n > 1; }
+    const gaps = words.slice(1).map((word, i) => {
+      let nearest = Infinity;
+      for (const [ax, ay] of words[i]) for (const [bx, by] of word)
+        nearest = Math.min(nearest, (ax - bx) ** 2 + (ay - by) ** 2);
+      return Math.sqrt(nearest);
+    });
+    return {shared: ink ? twice / ink : 0, gaps};
+  };
+  const crowding = svg => Math.max(0, ...[...svg.querySelectorAll('text')].map(t => {
+    const font = getComputedStyle(t).font, set = [], straight = [];
+    pen.setTransform(1, 0, 0, 1, 0, 0);
+    pen.font = font;
+    [...t.textContent].forEach((text, i) => {
+      const at = t.getStartPositionOfChar(i);
+      set.push({text, x: at.x, y: at.y, turn: t.getRotationOfChar(i)});
+      straight.push({text, x: pen.measureText(t.textContent.slice(0, i)).width, y: 0, turn: 0});
+    });
+    const is = measure(font, set), was = measure(font, straight);
+    return Math.max((is.shared - was.shared) / MOST_SHARED,
+                    ...is.gaps.map((gap, i) => (1 - gap / was.gaps[i]) / (1 - LEAST_GAP)));
+  }));
   return {
     collage: rect(c), client: [c.clientWidth, c.clientHeight],
     head: [...document.querySelectorAll('.static-head')].map(rect),
@@ -40,10 +95,36 @@ TILES_JS = """() => {
     tiles: [...c.querySelectorAll('.gtile')].map(t => {
       const img = t.querySelector('img'), svg = t.querySelector('.gtile-label');
       return {sci: t.getAttribute('data-sci'), src: img.currentSrc || img.src, img: rect(img),
-              label: svg ? rect(svg) : null};
+              label: svg ? rect(svg) : null, crowding: svg ? crowding(svg) : 0};
     }),
   };
 }"""
+
+
+# Shows only the labels of the tiles listed.
+SHOW_JS = """shown => document.querySelectorAll('#collage .gtile').forEach((t, i) => {
+  const label = t.querySelector('.gtile-label');
+  if (label) label.style.setProperty('visibility', shown.includes(i) ? 'visible' : 'hidden', 'important');
+})"""
+
+
+def apart(tiles):
+    """Splits a page's tiles into groups in which no two labels' boxes meet. A
+    label is cut out of the page by its box, and a neighbor's name often
+    reaches into that."""
+    groups = []
+    for i, tile in enumerate(tiles):
+        if tile["label"] is None:
+            continue
+        x, y, w, h = tile["label"]
+        for group in groups:
+            others = [tiles[j]["label"] for j in group]
+            if all(x > ox + ow + 2 or ox > x + w + 2 or y > oy + oh + 2 or oy > y + h + 2 for ox, oy, ow, oh in others):
+                group.append(i)
+                break
+        else:
+            groups.append([i])
+    return groups
 
 
 def slugify(sci):
@@ -79,7 +160,8 @@ class Capturer:
 
     def page(self, species, *, flight=False, names=True, title="Avian Visitors",
              subtitle="Heard Today", empty_text="no recent detections"):
-        """Render `species` ([{sci, com, n}]) and return (layout, art-less RGBA screenshot)."""
+        """Render `species` ([{sci, com, n}]) and return (layout, art-less RGBA
+        screenshot). Each tile's "shot" shows its label clear of the others."""
         ctx = self.browser.new_context(viewport={"width": VW, "height": VH},
                                        device_scale_factor=DSF, color_scheme="light")
         page = ctx.new_page()
@@ -119,7 +201,17 @@ class Capturer:
         page.evaluate("t=>{const e=document.querySelector('.empty'); if(e)e.textContent=t;}", empty_text)
         page.wait_for_function(shoot.FRAME_STABLE)
         layout = page.evaluate(TILES_JS)
-        shot = Image.open(io.BytesIO(page.screenshot(omit_background=True))).convert("RGBA")
+        def picture():
+            return Image.open(io.BytesIO(page.screenshot(omit_background=True))).convert("RGBA")
+
+        shot = picture()
+        groups = apart(layout["tiles"])
+        for group in groups:
+            if len(groups) > 1:
+                page.evaluate(SHOW_JS, group)
+            alone = picture() if len(groups) > 1 else shot
+            for i in group:
+                layout["tiles"][i]["shot"] = alone
         ctx.close()
         return layout, shot
 

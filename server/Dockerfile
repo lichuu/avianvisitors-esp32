@@ -3,7 +3,7 @@
 FROM python:3.12-slim-bookworm
 
 # Pinned so the collage and its change signature only move when you choose.
-ARG AVIAN_REF=e76211ca002666fb0eaafc96121f189af71265e6
+ARG AVIAN_REF=ceb787ebc719eb57e436766085f2744e2e86df98
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates tzdata \

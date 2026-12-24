@@ -1,0 +1,67 @@
+# Birds the built-in set lacks, most heard first: BirdWeather's detections across
+# the contiguous United States over the year to December 2026. With the built-in
+# birds they cover 99.6% of what is heard there. build_pack.py --more reads this.
+Poecile carolinensis  # Carolina Chickadee
+Corvus ossifragus  # Fish Crow
+Antrostomus carolinensis  # Chuck-will's-widow
+Pica hudsonia  # Black-billed Magpie
+Passerina ciris  # Painted Bunting
+Sitta pusilla  # Brown-headed Nuthatch
+Callipepla gambelii  # Gambel's Quail
+Auriparus flaviceps  # Verdin
+Vireo griseus  # White-eyed Vireo
+Quiscalus major  # Boat-tailed Grackle
+Toxostoma curvirostre  # Curve-billed Thrasher
+Columbina inca  # Inca Dove
+Setophaga dominica  # Yellow-throated Warbler
+Empidonax occidentalis  # Cordilleran Flycatcher
+Baeolophus atricristatus  # Black-crested Titmouse
+Ictinia mississippiensis  # Mississippi Kite
+Empidonax virescens  # Acadian Flycatcher
+Melanerpes uropygialis  # Gila Woodpecker
+Scolopax minor  # American Woodcock
+Dendrocygna autumnalis  # Black-bellied Whistling-Duck
+Passerina caerulea  # Blue Grosbeak
+Chamaea fasciata  # Wrentit
+Helmitheros vermivorum  # Worm-eating Warbler
+Setophaga citrina  # Hooded Warbler
+Cygnus columbianus  # Tundra Swan
+Colinus virginianus  # Northern Bobwhite
+Protonotaria citrea  # Prothonotary Warbler
+Branta hutchinsii  # Cackling Goose
+Aramus guarauna  # Limpkin
+Euphagus carolinus  # Rusty Blackbird
+Parkesia motacilla  # Louisiana Waterthrush
+Dryobates scalaris  # Ladder-backed Woodpecker
+Melanerpes aurifrons  # Golden-fronted Woodpecker
+Anser caerulescens  # Snow Goose
+Pitangus sulphuratus  # Great Kiskadee
+Haemorhous cassinii  # Cassin's Finch
+Geothlypis formosa  # Kentucky Warbler
+Tyrannus forficatus  # Scissor-tailed Flycatcher
+Campylorhynchus brunneicapillus  # Cactus Wren
+Peucaea carpalis  # Rufous-winged Sparrow
+Leiothlypis luciae  # Lucy's Warbler
+Numenius phaeopus  # Whimbrel
+Cardinalis sinuatus  # Pyrrhuloxia
+Nyctidromus albicollis  # Common Pauraque
+Chordeiles acutipennis  # Lesser Nighthawk
+Limnothlypis swainsonii  # Swainson's Warbler
+Tyrannus couchii  # Couch's Kingbird
+Myiopsitta monachus  # Monk Parakeet
+Setophaga discolor  # Prairie Warbler
+Elanoides forficatus  # Swallow-tailed Kite
+Thalasseus maximus  # Royal Tern
+Aimophila ruficeps  # Rufous-crowned Sparrow
+Baeolophus ridgwayi  # Juniper Titmouse
+Baeolophus wollweberi  # Bridled Titmouse
+Branta bernicla  # Brant
+Melanitta americana  # Black Scoter
+Aphelocoma wollweberi  # Mexican Jay
+Gallinula galeata  # Common Gallinule
+Gallinago delicata  # Wilson's Snipe
+Myiarchus tyrannulus  # Brown-crested Flycatcher
+Rallus crepitans  # Clapper Rail
+Cyanocorax yncas  # Green Jay
+Vermivora cyanoptera  # Blue-winged Warbler
+Tyrannus dominicensis  # Gray Kingbird

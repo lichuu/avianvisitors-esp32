@@ -17,6 +17,11 @@ avianvisitors.com/bundles: upstream's installer downloads and verifies it, and
 its birds replace or join the built-in ones. A bird the bundle lacks keeps the
 built-in art, because most bundles are a region's additions to the built-in
 set and hold none of its birds.
+
+--more FILE fills the room left beside those birds: it takes the birds FILE
+names from upstream's set for the whole United States, which is too large to
+carry whole. tools/more_birds.txt has the ones heard most that the built-in set
+lacks.
 """
 from __future__ import annotations
 
@@ -49,6 +54,13 @@ EXTRA_NAMES = {
 # Birds per captured page. Fewer birds means larger tiles, and upstream sizes
 # and places a label differently on a large tile than on a small one.
 PAGE_SIZES = (3, 9, 24)
+# Where a name bends tightly its letters or its words can run together. Past
+# this much (see capture.py) it reads badly, and the bird is captured again on
+# pages of these sizes: a slightly different tile often takes its name along
+# another edge.
+CROWDED = 1
+OTHER_SIZES = {3: (4, 2, 5), 9: (8, 11, 7), 24: (21, 28, 18)}
+MORE_BIRDS_FROM = "official-japanese-woodblock-us"
 CELL = 4  # css px per label collision cell: upstream's GRID_STRIDE
 ART_BITS = 2    # alpha depth kept for artwork edges
 LABEL_BITS = 1  # and for lettering, which is captured at 3x and scaled down
@@ -56,14 +68,21 @@ FOOTER_PX = 30  # size of the footer line's type, in panel pixels
 PARTITION = 0xAF0000  # the assets partition in firmware/partitions_standalone.csv
 
 
-def install_bundles(ids, root):
+def install_bundles(ids, root, only=None):
     """Install bundles into `root` with upstream's installer, which checks every
-    file against the catalog's hashes. Returns their size and silhouette tables
+    file against the catalog's hashes; `only` is a list of scientific names to
+    fetch, for part of a large one. Returns their size and silhouette tables
     (keyed as the frontend's: slug, slug-2), slug -> PNG path, slug ->
     (scientific, common) name, and a credit line."""
     import bundle_runtime  # upstream; capture put its directory on the path
     try:
-        bundle_runtime.use_many(list(ids), root=root, config={}, all_species=True)
+        if only:
+            # Upstream trims a bundle to the birds of a place, which it works
+            # out here. These birds are chosen already.
+            chosen = {"schema_version": 1, "species": sorted(set(only))}
+            chosen["basis_sha256"] = hashlib.sha256(json.dumps(chosen["species"]).encode()).hexdigest()
+            bundle_runtime._resolve_selection_basis = lambda config: chosen
+        bundle_runtime.use_many(list(ids), root=root, config={}, all_species=not only)
         bundle = bundle_runtime.active_bundle(root)
     except bundle_runtime.BundleError as error:
         raise SystemExit(f"bundle: {error}")
@@ -124,14 +143,14 @@ def image_record(rgba: Image.Image, quality: int, longest: int | None = None) ->
     return struct.pack("<HHII", rgba.width, rgba.height, buf.tell(), len(alpha)) + buf.getvalue() + alpha
 
 
-def label_record(tile, shot):
+def label_record(tile):
     """One captured label: where it sits relative to its bird, its ink, and
     the boxes the packer must keep clear."""
     ix, iy, iw, ih = tile["img"]
     lx, ly, lw, lh = tile["label"]
     d = capture.DSF
     box = (int(lx * d) - 2, int(ly * d) - 2, int((lx + lw) * d + 0.999) + 2, int((ly + lh) * d + 0.999) + 2)
-    ink = shot.crop(box).getchannel("A")
+    ink = tile["shot"].crop(box).getchannel("A")
     bbox = ink.getbbox()
     if not bbox:
         return None
@@ -233,17 +252,23 @@ def main():
     ap.add_argument("--quality", type=int, default=58, help="JPEG quality of stored artwork")
     ap.add_argument("--title", default="Avian Visitors")
     ap.add_argument("--subtitle", default="Heard Today")
+    ap.add_argument("--year-title", default="A Year in Birds", help="the headline on New Year's Day")
     ap.add_argument("--no-flight", action="store_true", help="leave out flight poses (halves the pack)")
     ap.add_argument("--only", help="comma-separated slugs, for a quick test pack")
     ap.add_argument("--bundle", action="append", metavar="ID",
                     default=[b for b in os.environ.get("PACK_BUNDLES", "").replace(",", " ").split() if b],
                     help="draw this bundle from avianvisitors.com/bundles; repeat for several regions "
                          "of one style (default: $PACK_BUNDLES)")
+    ap.add_argument("--more", metavar="FILE", help="add the birds this file names, where the pack lacks them")
     ap.add_argument("--bundle-cache", metavar="DIR", help="keep downloaded bundles here between builds")
     ap.add_argument("--bundle-only", action="store_true",
                     help="leave the built-in birds out: for a bundle that is a whole region of its own")
     ap.add_argument("--max-bytes", type=int, default=PARTITION, help="refuse a pack larger than the frame's flash")
     args = ap.parse_args()
+    more = None
+    if args.more:
+        more = [line.split("#")[0].strip() for line in open(args.more)]
+        more = [name for name in more if name]
 
     dims = json.load(open(os.path.join(capture.FRONTEND, "dims.json")))
     masks = json.load(open(os.path.join(capture.FRONTEND, "masks.json")))
@@ -253,13 +278,28 @@ def main():
     named.update(EXTRA_NAMES)
     built_in = {k for k in dims if not k.endswith("-2") and k in masks}
     scratch = None
-    if args.bundle:
-        scratch = None if args.bundle_cache else tempfile.TemporaryDirectory(prefix="bundles-")
-        b_dims, b_masks, b_art, b_names, credit = install_bundles(args.bundle, args.bundle_cache or scratch.name)
+    cache = args.bundle_cache
+    if (args.bundle or more) and not cache:
+        scratch = tempfile.TemporaryDirectory(prefix="bundles-")
+        cache = scratch.name
+
+    def add(bundles, root, only=None):
+        """Puts the bundles' birds with the others, in place of any already
+        there. With `only`, just those of its birds that are not. Returns the
+        birds added."""
+        b_dims, b_masks, b_art, b_names, credit = install_bundles(bundles, root, only)
         birds = {slug for slug in b_art if not slug.endswith("-2")}
+        if only:
+            birds -= set(dims)
         nameless = sorted(b for b in birds if b not in named and not b_names.get(b, ("", ""))[1])
-        for base in birds - set(nameless):
+        birds -= set(nameless)
+        for base in birds:
             named.setdefault(base, b_names.get(base))
+            # The built-in file for this bird may be under an older name: use only one.
+            for old in [o for o, (sci, _) in EXTRA_NAMES.items() if o != base and capture.slugify(sci) == base]:
+                for table in (dims, masks, art):
+                    table.pop(old, None)
+                    table.pop(old + "-2", None)
             for slug in (base, base + "-2"):
                 if slug in b_art:
                     dims[slug], masks[slug], art[slug] = b_dims[slug], b_masks[slug], b_art[slug]
@@ -269,12 +309,17 @@ def main():
                     for table in (dims, masks, art):
                         table.pop(slug, None)
         print(f"bundle: {credit}")
-        print(f"bundle: {len(birds) - len(nameless)} birds, {len(birds - built_in - set(nameless))} of them not built in")
+        print(f"bundle: {len(birds)} birds, {len(birds - built_in)} of them not built in")
         if nameless:
             print("bundle: left out, no English name: " + ", ".join(nameless))
+        return birds
+
+    drawn = add(args.bundle, cache) if args.bundle else set()
+    if more:
+        drawn |= add([MORE_BIRDS_FROM], os.path.join(cache, "more"), more)
     bases = sorted(k for k in dims if not k.endswith("-2") and k in masks)
     if args.bundle and args.bundle_only:
-        bases = [b for b in bases if b in birds]
+        bases = [b for b in bases if b in drawn]
     if args.only:
         bases = [b for b in bases if b in args.only.split(",")]
     missing = [b for b in bases if b not in named]
@@ -282,38 +327,66 @@ def main():
         raise SystemExit("no English name for: " + ", ".join(missing))
     species = [{"sci": named[b][0], "com": named[b][1], "n": 100, "slug": b} for b in bases]
 
-    cap = capture.Capturer((dims, masks), art) if args.bundle else capture.Capturer()
-    labels = {}  # slug -> [label record per page size]
+    cap = capture.Capturer((dims, masks), art) if drawn else capture.Capturer()
+    labels = {}    # slug -> {page size: label record}
+    crowding = {}  # slug -> {page size: how far its letters run together}
     collage_size = None
+
+    def capture_labels(birds, flight, size, page):
+        """Captures `birds` on pages of `page` birds, for the labels of page
+        size `size`. Keeps the clearest capture of each."""
+        nonlocal collage_size
+        for at in range(0, len(birds), page):
+            batch = birds[at:at + page]
+            if len(batch) < page:  # pad the tail so its tiles match the size class
+                batch = batch + [s for s in species if s not in batch][:page - len(batch)]
+            layout, _ = cap.page([{k: s[k] for k in ("sci", "com", "n")} for s in batch], flight=flight)
+            collage_size = layout["client"]
+            by_sci = {s["sci"]: s["slug"] for s in batch}
+            for tile in layout["tiles"]:
+                slug = by_sci[tile["sci"]] + ("-2" if flight else "")
+                if tile["label"] is None or tile["img"][2] < 1:
+                    continue
+                if tile["crowding"] >= crowding.setdefault(slug, {}).get(size, float("inf")):
+                    continue
+                rec = label_record(tile)
+                if rec:
+                    labels.setdefault(slug, {})[size] = rec
+                    crowding[slug][size] = tile["crowding"]
+
     for flight in (False,) if args.no_flight else (False, True):
         for size in PAGE_SIZES:
-            for at in range(0, len(species), size):
-                batch = species[at:at + size]
-                if len(batch) < size and at:  # pad the tail so its tiles match the size class
-                    batch = species[-size:]
-                layout, shot = cap.page([{k: s[k] for k in ("sci", "com", "n")} for s in batch], flight=flight)
-                collage_size = layout["client"]
-                by_sci = {s["sci"]: s["slug"] for s in batch}
-                for tile in layout["tiles"]:
-                    slug = by_sci[tile["sci"]] + ("-2" if flight else "")
-                    if tile["label"] is None or tile["img"][2] < 1:
-                        continue
-                    rec = label_record(tile, shot)
-                    have = labels.setdefault(slug, {})
-                    if rec and size not in have:
-                        have[size] = rec
-            print(f"captured labels: {'flight' if flight else 'perched'}, {size} per page", flush=True)
+            capture_labels(species, flight, size, size)
+            crowded = []
+            for page in (None,) + OTHER_SIZES[size]:
+                if page:
+                    capture_labels(crowded, flight, size, page)
+                crowded = [s for s in species
+                           if crowding.get(s["slug"] + "-2" * flight, {}).get(size, 0) > CROWDED]
+                if page is None:
+                    first = len(crowded)
+            print(f"captured labels: {'flight' if flight else 'perched'}, {size} per page; "
+                  f"{first} crowded, {len(crowded)} after another look", flush=True)
+    # A name still crowded at one size gives way to the same name at another,
+    # which the frame scales; the smaller two stand in only for each other.
+    for slug, have in labels.items():
+        for size, other in ((24, 9), (9, 24), (3, 9)):
+            if size in have and other in have and crowding[slug][size] > CROWDED >= crowding[slug][other]:
+                del have[size]
 
-    layout, shot = cap.page([species[0]], title=args.title, subtitle=args.subtitle)
     d = capture.DSF
-    x, y, w, h = layout["head"][0]
-    head = shot.crop((int(x * d), int(y * d), int((x + w) * d), int((y + h) * d)))
-    title = image_record(head.crop(head.getchannel("A").getbbox()), 92)
+
+    def heading(first, headline):
+        layout, shot = cap.page([species[0]], title=first, subtitle=headline)
+        x, y, w, h = layout["head"][0]
+        head = shot.crop((int(x * d), int(y * d), int((x + w) * d), int((y + h) * d)))
+        return image_record(head.crop(head.getchannel("A").getbbox()), 92)
+
+    title = heading(args.title, args.subtitle)
     # The headline alone, for owners who turn the small first line off.
-    layout, shot = cap.page([species[0]], title="", subtitle=args.subtitle)
-    x, y, w, h = layout["head"][0]
-    head = shot.crop((int(x * d), int(y * d), int((x + w) * d), int((y + h) * d)))
-    headline = image_record(head.crop(head.getchannel("A").getbbox()), 92)
+    headline = heading("", args.subtitle)
+    # Both again for New Year's Day, kept among the sprites: "~" sorts after any slug.
+    extras = [(b"~year", heading(args.title, args.year_title)), (b"~year-headline", heading("", args.year_title))]
 
     # The empty card is the nest illustration over one line of text; the nest
     # is art, so it has to be visible for this one capture.
@@ -347,6 +420,8 @@ def main():
     unlabelled = [s.decode() for s, _ in sprites if s.decode() not in labels]
     if unlabelled:
         print("no label captured for:", ", ".join(unlabelled))
+
+    sprites += extras
 
     screen = setup_screen()
     look = capture.LOOK

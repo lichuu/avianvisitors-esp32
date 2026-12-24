@@ -78,8 +78,10 @@ jobs:
         run: |
           docker build -t avian-birdframe server
           mkdir pack && chmod 777 pack
+          # The extra birds are drawn like upstream's own, and fit beside those.
+          [ -n "$PACK_BUNDLES" ] || more="--more /tools/more_birds.txt"
           docker run --rm --shm-size 1g -e PACK_BUNDLES -v "$PWD/tools:/tools:ro" -v "$PWD/pack:/out" \
-            avian-birdframe python /tools/build_pack.py /out/assets.bin
+            avian-birdframe python /tools/build_pack.py /out/assets.bin ${more:-}
           cp pack/assets.bin firmware/assets.bin
 
       - name: Fetch the illustration sets
