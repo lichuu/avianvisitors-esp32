@@ -51,8 +51,8 @@ constexpr int64_t SILENT_FAILURE_SECONDS = 3 * 24 * 3600;
 constexpr time_t CLOCK_IS_SET = 1600000000;  // any time after 2020 came from the network
 constexpr char SETUP_SIGNATURE[] = "setup";
 constexpr char ALIGN_SIGNATURE[] = "align";
-// Every release redraws the picture once, which says it has arrived. For
-// builds made by hand, bump this when the drawing changes.
+// Bump this when the drawing changes, for the picture to be drawn again after
+// an update. An update that leaves it alone goes unseen.
 constexpr int DRAWING_REVISION = 3;
 
 // These live in the clock's memory, which keeps them through deep sleep and
@@ -117,6 +117,8 @@ constexpr bool BENCH_BUILD = false;
 #endif
 
 uint32_t sleepSeconds();
+bool quietNow();
+bool lowBattery();
 
 // Begins again with settings the owner has just saved. By way of a moment's
 // sleep: a restart would count against a version on trial, and send it back.
@@ -303,11 +305,14 @@ bool redrawAllowed() {
   return redrawTime(now, false) > std::max(refreshed, looked);
 }
 
-// How long to sleep: the usual interval, or longer when no redraw is allowed
-// before then anyway, which is most of the day and all of it kind to a battery.
+// How long to sleep: the usual interval in the day, even when no redraw is
+// allowed yet, because an update or a change someone has left for the frame
+// should not take hours to get to it. At night and on a low battery, until a
+// redraw is allowed.
 uint32_t sleepSeconds() {
   uint32_t poll = uint32_t(settings.pollMinutes) * 60;
   if (settings.redrawMode == Settings::ON_CHANGE || !clockSet() || redrawAllowed()) return poll;
+  if (!quietNow() && !lowBattery()) return poll;
   time_t now = time(nullptr);
   int64_t wait;
   if (settings.redrawMode == Settings::WITH_A_GAP) {
@@ -390,25 +395,6 @@ struct Picture {
   time_t asOf = 0;
 };
 
-// For half a day after an update the picture says so. While a version is on
-// trial the last one that passed stays on record, so if this one is sent back
-// that one does not call itself an update.
-constexpr int64_t UPDATED_NOTE_SECONDS = 12 * 3600;
-bool updatedLately = false;
-
-void noteVersion() {
-  Preferences state;
-  state.begin("state");
-  bool same = state.getString("version", "") == VERSION;
-  bool drawnBefore = state.getString("sig", "").length();  // not a frame on its first day
-  if (!same && !trial) {
-    state.putString("version", VERSION);
-    if (drawnBefore) state.putLong64("updatedAt", time(nullptr));
-  }
-  updatedLately = strcmp(VERSION, "dev") && drawnBefore &&
-                  (!same || time(nullptr) - state.getLong64("updatedAt", 0) < UPDATED_NOTE_SECONDS);
-}
-
 // Upstream's signature: the species set plus a coarse bracket of each count,
 // so the panel redraws when the picture would differ, not on every new call.
 String signatureOf(const Picture &picture) {
@@ -424,7 +410,7 @@ String signatureOf(const Picture &picture) {
     for (char c : text) hash = (hash ^ uint8_t(c)) * 0x100000001B3ULL;
     hash = (hash ^ 0xFF) * 0x100000001B3ULL;
   };
-  mix(String(VERSION) + DRAWING_REVISION + "," + settings.size + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
+  mix(String(DRAWING_REVISION) + "," + settings.size + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
       (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-") + (watch.charging ? "p" : "-") + (settings.matCheck ? "c" : "-") +
       (settings.aligned() ? String(settings.matLeft) + "," + settings.matRight + "," + settings.matTop + "," + settings.matBottom : String()));
   // The artwork too: a new pack redraws the same birds in it.
@@ -492,13 +478,12 @@ String dateAndTime(time_t when) {
 // What to say under the picture: the charge on a charger, that the battery
 // wants something, or else when it is from or the year.
 String footerNow(const Picture &picture) {
-  if (watch.charging) return (updatedLately ? String("Updated to ") + VERSION + ". " : String()) + chargingLine();
+  if (watch.charging) return chargingLine();
   if (timerRanOut) return String("Paused at ") + levelAtWake + "%. Unplug the cable and plug it back in.";
   if (lowBattery()) return "Battery low: plug the cable in underneath.";
   if (picture.year.length()) return picture.year;
   if (picture.asOf < CLOCK_IS_SET) return "";
-  String footer = "as of " + dateAndTime(picture.asOf);
-  return updatedLately ? footer + ". Updated to " + VERSION + "." : footer;
+  return "as of " + dateAndTime(picture.asOf);
 }
 
 // Composes and pushes a collage with `footer` under it.
@@ -700,11 +685,14 @@ bool run(bool redraw, charge::Event cable = charge::NOTHING) {
   bool art = settings.redrawMode == Settings::WITH_A_GAP && (newArt || (mayUpdate && artworkDue(artNow())));
   // A version on trial does not wait either: the sooner it is proven the better.
   bool unproven = trial && !trialOnline;
+  bool networkTime = false;
   if (!redraw && !art && !unproven && !redrawAllowed()) {
-    finish("not time to redraw yet; skip");
+    // Goes online all the same, for an update and for what the report brings.
+    bool online = mayUpdate && !quietNow() && connect(networkTime);
+    if (online) lookForUpdate(false, Installing());
+    finish(online ? "not time to redraw yet; checked in" : "not time to redraw yet; skip");
     return true;
   }
-  bool networkTime = false;
   if (!connect(networkTime)) {
     finish("wifi: could not connect");
     // Details that have never worked are most likely a mistyped password.
@@ -869,13 +857,14 @@ void setup() {
   if (esp_reset_reason() != ESP_RST_DEEPSLEEP) beginTrial();
   restartIfHung(true);
   // Most wakes are only to read the battery, then go straight back to sleep.
-  bool timer = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+  bool timer = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER, justUpdated = false;
   charge::Event cable = readBattery();
   if (timer && cable == charge::NOTHING && time(nullptr) < dueAt) {
     if (!trial || !trialOnline || ++trialNaps < TRIAL_NAPS) nap();
     // The trial is passed. Look at once for the artwork that goes with it.
     esp_ota_mark_app_valid_cancel_rollback();
     trial = false;
+    justUpdated = true;
     checkSoon();
   }
   Serial.begin(115200);
@@ -886,7 +875,6 @@ void setup() {
     setenv("TZ", settings.timezone.c_str(), 1);
     tzset();
   }
-  noteVersion();
   pack = mapPack();
   bool newFirmware = report::firmwareChanged();
 #ifdef BENCH
@@ -923,8 +911,8 @@ void setup() {
     online = run(true);
     sendReport("changed", true);
   }
-  // After an update too, if the cable that brought it is still in.
-  if (online && (pressed || (!trial && plugStayLeft()))) {
+  // After an update too, for whoever sent it: nobody has to go to the frame.
+  if (online && (pressed || justUpdated || (!trial && plugStayLeft()))) {
     while (attend()) {
       if (buttonHeld()) setupMode();
       run(true);

@@ -167,7 +167,7 @@ The rest of the time the frame is asleep and cannot be reached. One that sends
 reports picks changes up with its next one: leave them on the render host's
 settings port, and `/debug` shows them until the frame has made them. Reports
 come after every wake that goes online: with the usual settings, about every
-three hours in the day.
+half hour in the day.
 
 ```bash
 curl http://HOST:8098/api/frame -H 'Content-Type: application/json' -d '{"size": 110}'
@@ -186,8 +186,8 @@ two jobs:
 
 - a web installer: plug a frame in, click install, and Chrome or Edge writes
   the firmware and artwork in one go;
-- `ota/`, the feed frames poll. About every three hours, and whenever its button
-  is pressed or a cable goes in, a frame fetches `manifest.json`,
+- `ota/`, the feed frames poll. About every half hour in the day, and whenever its
+  button is pressed or a cable goes in, a frame fetches `manifest.json`,
   checks its signature against the key in `firmware/include/update_config.h`,
   and installs whatever is newer. An unreachable site changes nothing.
 
@@ -199,7 +199,8 @@ up: without it, frames in the field can only be updated over USB. Delete
 
 A new version is on trial until it has been online, been able to reach the feed
 again, and slept and woken three times, a few minutes in all. If it crashes or
-hangs before that, the board goes back to the version it had.
+hangs before that, the board goes back to the version it had. Once it has
+passed, the frame's page is up for three minutes, as after a press.
 
 There is room for one asset pack, so an artwork update replaces it in place; a
 frame interrupted mid-download keeps its picture and fetches the pack again at
@@ -258,8 +259,9 @@ the picture says when to unplug the cable and plug it in again.
 A redraw flickers for about half a minute, so the setup page lets the owner
 choose: whenever the birds change; when they change but at least a few hours
 apart (the default, three hours); three times a day; or once a day. The button
-on the back always redraws at once. When no redraw is allowed for a while the
-frame sleeps until it is, instead of waking every half hour to look.
+on the back always redraws at once. In the day the frame still goes online every half
+hour ("Look for new birds every" on the setup page), for updates and for changes
+left for it. At night and on a low battery it sleeps until a redraw is allowed.
 
 ## Hosted
 

@@ -28,9 +28,9 @@ const char *updateUrl() { return ""; }
 
 namespace {
 
-// The frame looks when it is online for the birds anyway, which is about every
-// three hours unless its owner chose otherwise.
-constexpr int64_t CHECK_SECONDS = 150 * 60;
+// The least time between two looks for an update. The frame goes online about
+// every half hour in the day unless its owner chose otherwise.
+constexpr int64_t CHECK_SECONDS = 25 * 60;
 constexpr int MAX_TRIES = 3;
 
 // The connection is encrypted but its certificate is not checked: what makes
