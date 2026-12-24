@@ -78,7 +78,14 @@ bool firmwareChanged() {
   return changed;
 }
 
-bool send(const char *event) {
+void granted(int wish, const String &error) {
+  Preferences note;
+  note.begin("report");
+  note.putInt("wish", wish);
+  if (error.length()) lastOutcome = "refused: " + error;
+}
+
+bool send(const char *event, int size, String *answer) {
   if (!enabled() || WiFi.status() != WL_CONNECTED) return false;
   JsonDocument doc;
   doc["device"] = deviceId();
@@ -108,6 +115,7 @@ bool send(const char *event) {
   doc["awake_ms"] = millis();
   doc["heap"] = ESP.getFreeHeap();
   doc["psram"] = ESP.getFreePsram();
+  doc["size"] = size;
   if (lastOutcome.length()) doc["outcome"] = lastOutcome;
   const char *panel = el133uf1::lastReport();
   if (panel && *panel) doc["panel"] = panel;
@@ -118,6 +126,9 @@ bool send(const char *event) {
     state.end();
     state.begin("update", true);
     if (state.isKey("tries")) doc["update_tries"] = state.getInt("tries", 0);
+    state.end();
+    state.begin("report", true);
+    if (state.isKey("wish")) doc["wish"] = state.getInt("wish", 0);
     state.end();
   }
   time_t now = time(nullptr);
@@ -135,6 +146,7 @@ bool send(const char *event) {
   if (begun) {
     http.addHeader("Content-Type", "application/json");
     code = http.POST(body);
+    if (code == 200 && answer && http.getSize() <= 2048) *answer = http.getString();
     http.end();
   }
   Serial.printf("report: %s sent, server said %d\n", event, code);

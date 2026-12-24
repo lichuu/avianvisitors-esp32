@@ -95,7 +95,7 @@ bool readBody(Download &d, size_t size, Sink sink) {
 
 // False if there was something to install and it did not go in. If it does,
 // this does not return.
-bool installFirmware(JsonVariant entry, const std::function<void()> &installing) {
+bool installFirmware(JsonVariant entry, const char *version, const Installing &installing) {
   String md5 = entry["md5"] | "";
   size_t size = entry["size"] | 0;
   Preferences state;
@@ -108,7 +108,7 @@ bool installFirmware(JsonVariant entry, const std::function<void()> &installing)
   state.putString("tried", md5);
   state.putInt("tries", tries + 1);
   Serial.printf("update: installing firmware %s\n", md5.c_str());
-  if (installing) installing();
+  if (installing) installing(String("Updating to ") + version);
   Download d(entry["file"] | "");
   if (!d.ok() || size_t(d.size) != size) {
     state.putInt("tries", tries);  // the network's doing, not this build's
@@ -128,7 +128,7 @@ bool installFirmware(JsonVariant entry, const std::function<void()> &installing)
 // short the frame has no artwork until the next wake, which finds the pack
 // unreadable and comes straight back here.
 // Returns as installFirmware() does.
-bool installPack(JsonVariant entry, const uint8_t *pack, const std::function<void()> &installing) {
+bool installPack(JsonVariant entry, const uint8_t *pack, const Installing &installing) {
   String id = entry["id"] | "", md5 = entry["md5"] | "";
   size_t size = entry["size"] | 0;
   if ((entry["format"] | 0) != collage::PACK_FORMAT || id.length() != 32) return true;
@@ -139,7 +139,7 @@ bool installPack(JsonVariant entry, const uint8_t *pack, const std::function<voi
   }
   const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "assets");
   if (!part || size == 0 || size > part->size) return true;
-  if (installing) installing();
+  if (installing) installing("Fetching new artwork");
   Download d(entry["file"] | "");
   if (!d.ok() || size_t(d.size) != size) return false;
   Serial.printf("update: installing artwork %s\n", id.c_str());
@@ -197,7 +197,7 @@ bool updatesReachable() {
   return fetchManifest(manifest);
 }
 
-Looked checkForUpdate(const uint8_t *pack, const char *art, bool asked, const std::function<void()> &installing) {
+Looked checkForUpdate(const uint8_t *pack, const char *art, bool asked, const Installing &installing) {
   Preferences state;
   state.begin("update");
   int64_t now = time(nullptr);
@@ -211,7 +211,7 @@ Looked checkForUpdate(const uint8_t *pack, const char *art, bool asked, const st
   }
   Serial.printf("update: manifest offers version %s\n", manifest["version"] | "?");
   // Firmware first: a new pack format needs the firmware that reads it.
-  bool fine = !pack || installFirmware(manifest["firmware"], installing);
+  bool fine = !pack || installFirmware(manifest["firmware"], manifest["version"] | "a new version", installing);
   state.begin("update");
   state.putString("art", art);
   state.end();

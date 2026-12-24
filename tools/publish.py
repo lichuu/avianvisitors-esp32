@@ -41,6 +41,7 @@ ASSETS = os.path.join(ROOT, "firmware", "assets.bin")
 DIST = os.path.join(ROOT, "dist")
 SETS = os.path.join(ROOT, "firmware", "include", "art_sets.h")
 PACK_FORMAT = 1  # collage::PACK_FORMAT
+BUILT_IN = "built-in"  # the pack of tools/build_sets.py that is not a set to choose
 
 
 def read_sets(directory):
@@ -50,8 +51,20 @@ def read_sets(directory):
     for folder, _, files in os.walk(directory):
         if "sets.json" in files:
             for entry in json.load(open(os.path.join(folder, "sets.json"))):
+                if entry["key"] == BUILT_IN:
+                    continue
                 found[entry["key"]] = (entry["key"], entry["name"], os.path.join(folder, entry["file"]))
     return sorted(found.values(), key=lambda s: s[1])
+
+
+def read_recipes(directory, keys):
+    """What the packs in this release were made from, for the next release to
+    see which it can keep. None if tools/build_sets.py --reuse did not run."""
+    for folder, _, files in os.walk(directory):
+        if "recipes.json" in files:
+            made = json.load(open(os.path.join(folder, "recipes.json")))
+            return {key: made[key] for key in ("setup-screen", BUILT_IN, *keys) if key in made}
+    return None
 
 
 def pack_entry(path):
@@ -120,6 +133,9 @@ def build(version, env="standalone", sets=None):
         manifest["art"] = art
     manifest = json.dumps(manifest, indent=1).encode()
     files["manifest.json"] = manifest
+    recipes = read_recipes(sets, art) if sets else None
+    if recipes:
+        files["recipes.json"] = json.dumps(recipes, indent=1).encode()
     shutil.rmtree(DIST, ignore_errors=True)
     os.makedirs(DIST)
     for name, payload in files.items():

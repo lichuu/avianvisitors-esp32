@@ -20,6 +20,7 @@
 #include <esp_sntp.h>
 
 #include "../el133uf1.h"
+#include "adjust.h"
 #include "battery.h"
 #include "birds.h"
 #include "portal.h"
@@ -40,7 +41,6 @@ extern "C" bool verifyRollbackLater() { return true; }
 namespace {
 
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
-constexpr uint32_t DOUBLE_RESET_WINDOW_MS = 3000;
 // KEY1 on the EE02 board (the button nearest the USB socket): it shorts
 // GPIO 2 to ground. The cover's press-tab sits over it.
 constexpr gpio_num_t BUTTON = GPIO_NUM_2;
@@ -53,7 +53,7 @@ constexpr char SETUP_SIGNATURE[] = "setup";
 constexpr char ALIGN_SIGNATURE[] = "align";
 // Every release redraws the picture once, which says it has arrived. For
 // builds made by hand, bump this when the drawing changes.
-constexpr int DRAWING_REVISION = 2;
+constexpr int DRAWING_REVISION = 3;
 
 // These live in the clock's memory, which keeps them through deep sleep and
 // through the restart after an update. A power cut leaves it holding noise:
@@ -210,21 +210,6 @@ const uint8_t *mapPack() {
   if (!part || esp_partition_mmap(part, 0, part->size, SPI_FLASH_MMAP_DATA, &data, &handle) != ESP_OK) return nullptr;
   const uint8_t *bytes = static_cast<const uint8_t *>(data);
   return collage::validPack(bytes, part->size) ? bytes : nullptr;
-}
-
-// A second reset within a few seconds of the first asks for the setup page.
-// Reset clears RAM, so the first press has to leave its mark in flash.
-bool doubleReset() {
-  Preferences boot;
-  boot.begin("boot");
-  if (boot.getBool("armed", false)) {
-    boot.putBool("armed", false);
-    return true;
-  }
-  boot.putBool("armed", true);
-  delay(DOUBLE_RESET_WINDOW_MS);
-  boot.putBool("armed", false);
-  return false;
 }
 
 // True if the button is still down after HOLD_FOR_SETUP_MS: a request for
@@ -439,7 +424,7 @@ String signatureOf(const Picture &picture) {
     for (char c : text) hash = (hash ^ uint8_t(c)) * 0x100000001B3ULL;
     hash = (hash ^ 0xFF) * 0x100000001B3ULL;
   };
-  mix(String(VERSION) + DRAWING_REVISION + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
+  mix(String(VERSION) + DRAWING_REVISION + "," + settings.size + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
       (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-") + (watch.charging ? "p" : "-") + (settings.matCheck ? "c" : "-") +
       (settings.aligned() ? String(settings.matLeft) + "," + settings.matRight + "," + settings.matTop + "," + settings.matBottom : String()));
   // The artwork too: a new pack redraws the same birds in it.
@@ -507,16 +492,13 @@ String dateAndTime(time_t when) {
 // What to say under the picture: the charge on a charger, that the battery
 // wants something, or else when it is from or the year.
 String footerNow(const Picture &picture) {
-  if (watch.charging) return chargingLine();
+  if (watch.charging) return (updatedLately ? String("Updated to ") + VERSION + ". " : String()) + chargingLine();
   if (timerRanOut) return String("Paused at ") + levelAtWake + "%. Unplug the cable and plug it back in.";
   if (lowBattery()) return "Battery low: plug the cable in underneath.";
   if (picture.year.length()) return picture.year;
   if (picture.asOf < CLOCK_IS_SET) return "";
   String footer = "as of " + dateAndTime(picture.asOf);
-  if (updatedLately) return footer + ". Updated to " + VERSION + ".";
-  int stars = std::count_if(picture.birds.begin(), picture.birds.end(), [](const Sighting &b) { return b.isNew; });
-  if (stars && settings.names) footer += stars == 1 ? ". The star marks a new bird." : ". Stars mark new birds.";
-  return footer;
+  return updatedLately ? footer + ". Updated to " + VERSION + "." : footer;
 }
 
 // Composes and pushes a collage with `footer` under it.
@@ -535,6 +517,7 @@ bool draw(const Picture &picture, uint32_t seed, const String &footer, const Str
   } else if (settings.mat) {
     options.behindMat();
   }
+  options.size = settings.size / 100.0f;
   options.seed = seed;
   options.footer = footer.c_str();
   options.battery = drawnLevel = levelAtWake;
@@ -644,15 +627,57 @@ void finish(const String &what) {
   report::outcome(what);
 }
 
+// For this long after a cable goes in the frame stays up, web page and all:
+// time to set it up, without wearing the battery or keeping the board warm for
+// as long as it hangs there plugged in.
+constexpr int PLUGGED_SECONDS = 30 * 60;
+int64_t plugStayLeft() {
+  Preferences state;
+  state.begin("state", true);
+  int64_t left = state.getLong64("stayUntil", 0) - time(nullptr);
+  return watch.charging && left <= PLUGGED_SECONDS ? std::max<int64_t>(left, 0) : 0;
+}
+
+// An update takes a few minutes in which nothing else would show, so someone
+// waiting at the frame is told: the picture they have, with a line saying so.
+void sayInstalling(const String &what) {
+  Preferences state;
+  state.begin("state", true);
+  Picture last = lastPicture(state);
+  uint32_t seed = state.getUInt("seed", 1);
+  state.end();
+  if (last.birds.empty()) return;
+  // Under a signature no picture has, so the next one is drawn whatever comes of this.
+  draw(last, seed, what + ". This takes a few minutes.", "installing");
+  bool networkTime;
+  connect(networkTime);  // drawing turned the radio off
+}
+
+// How this wake's look for an update went, for the web page.
+String updateNote;
+
+void lookForUpdate(bool someoneWaits, const Installing &installing) {
+  if (trial) {
+    updateNote = "just installed and still settling in";
+    return;
+  }
+  switch (checkForUpdate(pack, artNow(), someoneWaits, installing)) {  // restarts if it installs anything
+    case Looked::NOT_YET: break;
+    case Looked::NOTHING_NEW: updateNote = "up to date"; break;
+    case Looked::NO_ANSWER: updateNote = "could not check for updates"; break;
+    case Looked::FAILED: updateNote = "could not install an update"; break;
+  }
+}
+
 // `redraw` draws the picture even if the birds have not changed, so a press
 // of the button always shows that something happened. `cable` says a charger
 // was just connected, disconnected or finished, which the picture has to show
 // even if the network is down. False if it was.
-bool run(bool redraw, bool cable = false) {
-  bool someoneWaits = redraw || cable;
+bool run(bool redraw, charge::Event cable = charge::NOTHING) {
   lowDecided = -1;
   levelAtWake = batteryLevel();
   report::charging(watch.charging);
+  bool asked = redraw || cable;  // someone is at the frame
   redraw |= cable || (watch.charging && levelAtWake >= drawnLevel + LEVEL_STEP);
   if (timerRanOut && time(nullptr) - watch.since > PAUSED_NOTE_SECONDS) {
     timerRanOut = false;  // the cable is long out, or nobody is going to move it
@@ -665,8 +690,9 @@ bool run(bool redraw, bool cable = false) {
     state.begin("state", true);
     if (lowBattery() != state.getBool("lowShown", false)) redraw = true;
     newArt = state.getBool("newArt", false);
-    redraw |= state.getBool("drawNow", false);
+    asked |= state.getBool("drawNow", false);
   }
+  redraw |= asked;
   // Other artwork does not wait for the gap between redraws, only for the
   // hours an owner has set. It is a long download: not on a low battery, and
   // not by a version that may yet be sent back.
@@ -684,15 +710,24 @@ bool run(bool redraw, bool cable = false) {
     // Details that have never worked are most likely a mistyped password.
     if (!settings.verified && !BENCH_BUILD) setupMode();
     else if (cable) redrawBattery();
-    else noteFailure(true, someoneWaits);
+    else noteFailure(true, asked);
     return false;
   }
   if (!settings.verified) {
     settings.verified = true;
     settings.save();
   }
-  // Someone at the frame gets to see their birds first: attend() looks after.
-  if (clockSet() && !someoneWaits && mayUpdate) checkForUpdate(pack, artNow());  // restarts if it installs anything
+  if (cable == charge::STARTED) {
+    Preferences state;
+    state.begin("state");
+    state.putLong64("stayUntil", time(nullptr) + PLUGGED_SECONDS);
+  }
+  // Plugging it in or pressing the button also gets the latest version, at
+  // once. Not a cable coming out: what they want to see then is the picture.
+  bool waiting = asked && cable != charge::STOPPED && cable != charge::FILLED;
+  if (clockSet() && mayUpdate && !(waiting && updateNote.length())) {
+    lookForUpdate(waiting, waiting ? sayInstalling : Installing());
+  }
   if (unproven) trialOnline = updatesReachable();
 
   Picture picture;
@@ -700,7 +735,7 @@ bool run(bool redraw, bool cable = false) {
   if (!(year && fetchYear(settings, pack, year, picture.birds, picture.year)) && !fetchBirds(settings, pack, picture.birds)) {
     finish("bird lookup failed");
     if (cable) redrawBattery();
-    else noteFailure(false, someoneWaits);
+    else noteFailure(false, asked);
     return true;
   }
   picture.asOf = time(nullptr);
@@ -742,45 +777,80 @@ bool run(bool redraw, bool cable = false) {
   return true;
 }
 
-String lookForUpdate(const std::function<void()> &installing) {
-  if (trial) return "just installed and still settling in";
-  switch (checkForUpdate(pack, artNow(), true, installing)) {
-    case Looked::NO_ANSWER: return "could not check for updates";
-    case Looked::FAILED: return "could not install an update";
-    default: return "up to date";
+// Watches for the cable coming out while the frame is up. The radio makes the
+// voltage jumpy, so it takes two low readings in a row, and then this only ends
+// the wait: asleep, the usual readings decide.
+class CableWatch {
+ public:
+  CableWatch() : until(time(nullptr) + plugStayLeft()) {
+    here.charging = true;
+    here.since = time(nullptr);
+    here.first = int16_t(battery::millivolts(64));
   }
-}
+  bool in() {
+    if (time(nullptr) >= until) return false;
+    if (millis() - last < 60000) return true;
+    last = millis();
+    int mv = battery::millivolts(64);
+    if (!here.suspicious(mv, time(nullptr))) here.remember(mv), low = 0;
+    else if (++low == 2) until = 0;
+    return until;
+  }
+
+ private:
+  charge::Watch here{};
+  int64_t until;
+  int low = 0;
+  uint32_t last = millis();
+};
 
 // Someone has pressed the button or plugged a cable in, and now has their
-// picture. While they are at it, installs any update, then keeps the web page
-// up on the home network for a few minutes. True if the picture should be drawn
-// again: they pressed the button, or left the alignment rulers on the panel.
+// picture. While they are at it, keeps the web page up on the home network for
+// a few minutes. True if the picture should be drawn again: they pressed the
+// button, changed something, or left the alignment rulers on the panel.
 bool attend() {
   bool networkTime;
   if (lowBattery() || !settings.verified || (WiFi.status() != WL_CONNECTED && !connect(networkTime))) return false;
   restartIfHung(false);
   bool rulers = false;
+  CableWatch cable;
   PageHooks page = {batteryLine(), [&] { rulers = showRulers(); }, startAgain};
-  page.updates = lookForUpdate(nullptr);
+  if (!updateNote.length()) lookForUpdate(true, sayInstalling);
+  page.updates = updateNote;
   page.update = [](const std::function<void()> &installing) {
     tryAgain();
-    return lookForUpdate(installing);
+    lookForUpdate(true, [&](const String &what) {
+      installing();
+      sayInstalling(what);
+    });
+    return updateNote;
   };
   page.pressed = [] { return digitalRead(BUTTON) == LOW; };
-  bool pressed = runAtHome(settings, page);
+  page.stay = [&] { return cable.in(); };
+  bool again = runAtHome(settings, page);
+  if (again) updateNote = "";  // look again when it is pressed again
   restartIfHung(true);
-  return pressed || rulers;
+  return again || rulers;
 }
 
 // Tell the report server, if this build has one, how the wake went. A wake
 // that stayed offline goes online for it only on the bench or after an update.
-void sendReport(const char *event, bool goOnline) {
-  if (!report::enabled() || !settings.complete()) return;
+// The server may answer with a change someone has left there for this frame
+// (adjust.h). True if it did, and the picture should be drawn again.
+bool sendReport(const char *event, bool goOnline) {
+  if (!report::enabled() || !settings.complete()) return false;
   if (WiFi.status() != WL_CONNECTED) {
     bool networkTime;
-    if (!goOnline || !connect(networkTime)) return;
+    if (!goOnline || !connect(networkTime)) return false;
   }
-  report::send(event);
+  String answer;
+  JsonDocument wish;
+  if (!report::send(event, settings.size, &answer) || deserializeJson(wish, answer) || !wish["settings"].is<JsonObject>()) return false;
+  String error;
+  if (adjust(settings, wish["settings"], false, error)) settings.save();
+  report::granted(wish["wish"] | 0, error);
+  Serial.printf("report: asked to change %s: %s\n", wish["settings"].as<String>().c_str(), error.length() ? error.c_str() : "done");
+  return !error.length();
 }
 
 #ifdef BENCH
@@ -842,17 +912,19 @@ void setup() {
   }
   esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
   bool pressed = cause == ESP_SLEEP_WAKEUP_EXT0;
-  bool powerUp = cause != ESP_SLEEP_WAKEUP_TIMER && !pressed;
-  // The button is also read at power-up, and two quick resets still work for
-  // a frame whose cover is off.
-  bool held = buttonHeld();
-  bool setUp = held || (powerUp && doubleReset()) || !settings.complete();
+  // Holding the button is the one way to the setup page, at power-up too: the
+  // reset button is next to it and easily pressed by accident.
+  bool setUp = buttonHeld() || !settings.complete();
   if (setUp) setupMode();
   // Nobody used the setup page, or they left it: the birds come back at once.
-  bool online = settings.complete() && run(pressed || setUp, cable != charge::NOTHING);
+  bool online = settings.complete() && run(pressed || setUp, cable);
   const char *events[] = {"wake", "charging started", "charging stopped", "battery full"};
-  sendReport(newFirmware ? "new firmware" : events[cable], BENCH_BUILD || newFirmware || cable != charge::NOTHING);
-  if (online && (pressed || cable == charge::STARTED)) {
+  if (sendReport(newFirmware ? "new firmware" : events[cable], BENCH_BUILD || newFirmware || cable != charge::NOTHING) && !quietNow()) {
+    online = run(true);
+    sendReport("changed", true);
+  }
+  // After an update too, if the cable that brought it is still in.
+  if (online && (pressed || (!trial && plugStayLeft()))) {
     while (attend()) {
       if (buttonHeld()) setupMode();
       run(true);

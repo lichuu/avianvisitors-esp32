@@ -10,16 +10,18 @@
 #include <ArduinoJson.h>
 #include <vector>
 
+#include "adjust.h"
 #include "birds.h"
 #include "setup_page.h"
 #include "update.h"
+#include "version.h"
 
 namespace {
 
 constexpr char NETWORK[] = "Avian Frame";
 constexpr uint32_t IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 // On the home network the frame waits only a little while for a visit: it is
-// on its battery, and does not notice a cable until it sleeps.
+// on its battery. On a cable it stays up for longer (PageHooks::stay).
 constexpr uint32_t NO_VISIT_MS = 3 * 60 * 1000, LAST_VISIT_MS = 5 * 60 * 1000;
 
 Settings fromForm(WebServer &form, Settings next) {
@@ -50,6 +52,7 @@ Settings fromForm(WebServer &form, Settings next) {
   next.quietEnd = constrain(form.arg("quietEnd").toInt(), 0, 23);
   next.upsideDown = form.hasArg("upsideDown");
   next.mat = form.hasArg("mat");
+  if (form.hasArg("size")) next.size = constrain(form.arg("size").toInt(), Settings::SMALLEST, Settings::LARGEST);
   next.batteryMah = constrain(form.arg("batteryMah").toInt(), 500, 30000);
   next.reportUrl = form.arg("reportUrl");
   next.reportUrl.trim();
@@ -159,7 +162,7 @@ class Pages {
  public:
   WebServer server{80};
   uint32_t lastVisit = millis();
-  bool visited = false;
+  bool visited = false, redraw = false;
 
   Pages(Settings &current, const PageHooks &hooks, bool home, const std::vector<String> &found = {})
       : settings(current), frame(hooks), atHome(home), networks(found), updates(hooks.updates) {
@@ -200,6 +203,8 @@ class Pages {
         sendUpdateState();
       });
       on("/update", HTTP_GET, [this] { sendUpdateState(); });
+      on("/api/settings", HTTP_GET, [this] { sendSettings(200); });
+      on("/api/settings", HTTP_POST, [this] { change(); });
     }
   }
 
@@ -282,6 +287,37 @@ class Pages {
     server.send(200, "application/json; charset=utf-8", text);
   }
 
+  void sendSettings(int status, const String &error = "") {
+    JsonDocument out;
+    describe(settings, out.to<JsonObject>());
+    if (error.length()) out["error"] = error;
+    out["reports"] = settings.reportUrl;
+    out["version"] = VERSION;
+    out["battery"] = frame.battery;
+    out["updates"] = updates;
+    if (redraw) out["redrawing"] = true;  // off the network for about a minute
+    String text;
+    serializeJson(out, text);
+    server.send(status, "application/json; charset=utf-8", text);
+  }
+
+  // What a program asks for: see adjust.h.
+  void change() {
+    JsonDocument wish;
+    String error;
+    Settings next = settings;
+    if (deserializeJson(wish, server.arg("plain")) || !wish.is<JsonObject>()) error = "send a JSON object, as application/json";
+    else adjust(next, wish.as<JsonObjectConst>(), true, error);
+    if (error.length()) return sendSettings(400, error);
+    JsonDocument before, after;
+    describe(settings, before.to<JsonObject>());
+    describe(next, after.to<JsonObject>());
+    redraw |= before != after;
+    settings = next;
+    settings.save();
+    sendSettings(200);
+  }
+
   void save() {
     Settings next = fromForm(server, settings);
     if (!next.complete()) {
@@ -350,13 +386,14 @@ bool runAtHome(Settings &settings, const PageHooks &frame) {
   pages.server.begin();
   Serial.printf("page at http://%s.local/ and http://%s/\n", HOME_NAME, WiFi.localIP().toString().c_str());
   bool pressed = false;
-  while (!pressed && WiFi.status() == WL_CONNECTED &&
-         millis() - pages.lastVisit < (pages.visited ? LAST_VISIT_MS : NO_VISIT_MS)) {
+  while (!pressed && !pages.redraw && WiFi.status() == WL_CONNECTED &&
+         (frame.stay() || millis() - pages.lastVisit < (pages.visited ? LAST_VISIT_MS : NO_VISIT_MS))) {
     pages.step();
     pressed = frame.pressed();
     delay(10);
   }
+  if (pages.redraw) delay(500);  // until the answer has gone out
   pages.server.stop();
   MDNS.end();
-  return pressed;
+  return pressed || pages.redraw;
 }

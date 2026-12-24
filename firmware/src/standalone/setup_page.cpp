@@ -232,7 +232,14 @@ String setupPage(const Settings &s, const std::vector<String> &networks, const P
           "<p id=found hidden></p><div id=map></div><div id=list></div>"
           "<label class=c><input type=checkbox name=names" + String(s.names ? " checked" : "") + "> Write each bird's name</label>"
           "<label class=c><input type=checkbox name=eyebrow" + String(s.eyebrow ? " checked" : "") +
-          "> Show &ldquo;Avian Visitors&rdquo; above the title</label>";
+          "> Show &ldquo;Avian Visitors&rdquo; above the title</label><label>Picture size<select name=size>";
+  bool usual = false;
+  for (int percent = Settings::SMALLEST; percent <= Settings::LARGEST; percent += 10) {
+    usual |= percent == s.size;
+    html += option(String(percent), String(percent) + "%", percent == s.size);
+  }
+  if (!usual) html += option(String(s.size), String(s.size) + "%", true);
+  html += "</select></label>";
 
   html += "<h2>Refresh</h2><label>Look for new birds every<select name=poll>";
   for (int minutes : POLL_MINUTES) {

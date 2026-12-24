@@ -29,7 +29,12 @@ void outcome(const String &what);
 bool firmwareChanged();
 
 // Post a report now, if Wi-Fi is up. `event` says why: "wake",
-// "new firmware" or "asked".
-bool send(const char *event);
+// "new firmware" or "asked", and `size` how large the picture is drawn. Gives
+// back what the server had to say.
+bool send(const char *event, int size, String *answer = nullptr);
+
+// Notes that the change the server asked for, by its number, has been made or
+// refused, so that the next report says so and the server stops asking.
+void granted(int wish, const String &error);
 
 }  // namespace report

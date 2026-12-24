@@ -1,7 +1,7 @@
 // The frame's web page. Until the frame is set up, and whenever the button is
 // held, it is on a Wi-Fi network of the frame's own. For a few minutes after
 // someone presses the button or plugs a cable in, it is on the home network,
-// at http://avian-frame.local/.
+// at http://avian-frame.local/, and takes changes from programs too: adjust.h.
 #pragma once
 
 #include <functional>
@@ -19,6 +19,7 @@ struct PageHooks {
   // ends in a restart; otherwise returns how the look went.
   std::function<String(const std::function<void()> &installing)> update;
   std::function<bool()> pressed;     // whether the button is down
+  std::function<bool()> stay;        // whether to stay up with nobody visiting: the frame is on a cable
 };
 
 // The name the frame goes by on the home network.
@@ -29,7 +30,8 @@ constexpr char HOME_NAME[] = "avian-frame";
 void runPortal(Settings &settings, const PageHooks &frame);
 
 // Serves it on the home network, which has to be joined already, until nobody
-// visits for a few minutes. True if it ended because the button was pressed.
+// visits for a few minutes. True if the picture should be drawn again: the
+// button was pressed, or a program changed something.
 bool runAtHome(Settings &settings, const PageHooks &frame);
 
 class WebServer;

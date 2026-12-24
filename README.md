@@ -89,14 +89,16 @@ On first power-up the panel shows instructions and the frame becomes a Wi-Fi
 network called **Avian Frame**. Join it from a phone, pick the home network,
 enter a postal code, and save. The KEY1 button (under the press-tab marked
 REFRESH on the printed back) checks for birds at once; held for three seconds, or held while
-powering up, it brings the setup page back. Two quick resets do the same.
+powering up, it brings the setup page back.
 
-A short press also wakes the frame for a few minutes, as does plugging a cable
-in. Once the picture has changed, the same page is on the home network at
+A short press also wakes the frame for a few minutes, and plugging a cable in
+for half an hour. It installs an update first if there is one, and says so on
+the picture. Once the picture has changed, the same page is on the home network at
 **http://avian-frame.local/**, with the battery, the version and a button to
 check for updates. If a phone does not know that name, use the address the
 router lists for `avian-frame`. The frame answers for three minutes, or five
-after the last visit, then goes back to sleep. Neither page shows the saved
+after the last visit (on a cable, until the half hour is up), then goes back to
+sleep. Neither page shows the saved
 Wi-Fi password, and at home it turns away requests from other web sites.
 
 A small line under the collage says when it was drawn ("as of Nov 27, 3:12
@@ -119,6 +121,9 @@ frame. A mat sold for A5 has a window a little smaller than that: the one this
 was measured on is 140.5 x 202.5 mm. "The frame has its mat in" under More
 options turns that off and draws to the panel's edges.
 
+"Picture size" under More options makes the collage larger or smaller, from 70
+to 120%. However large, it stays clear of the mat.
+
 If the picture sits off-centre in the mat's window, "Centre the picture in the
 mat" under More options lines it up. "Draw the rulers on the frame" puts a
 numbered ruler across the panel and another down it; read the number where
@@ -139,11 +144,45 @@ g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/col
 ./render_host firmware/assets.bin frame.bin "Cyanocitta cristata=40" "Poecile atricapillus=25"
 ```
 
+### Changing the picture from a program
+
+While the frame's page is up on the home network, so is `/api/settings`. `GET`
+returns how the picture is drawn, the version and the battery; `POST` changes
+what it is given, and the frame draws the picture again:
+
+```bash
+curl http://avian-frame.local/api/settings
+curl http://avian-frame.local/api/settings -H 'Content-Type: application/json' -d '{"size": 110}'
+```
+
+| Key | |
+| --- | --- |
+| `size` | percent, 70 to 120 |
+| `names` | the birds' names, `true` or `false` |
+| `eyebrow` | the small first line of the title, `true` or `false` |
+| `mat` | `[left, right, top, bottom]` on the rulers, or `null` |
+| `reports` | the report address (below) |
+
+The rest of the time the frame is asleep and cannot be reached. One that sends
+reports picks changes up with its next one: leave them on the render host's
+settings port, and `/debug` shows them until the frame has made them. Reports
+come after every wake that goes online: with the usual settings, about every
+three hours in the day.
+
+```bash
+curl http://HOST:8098/api/frame -H 'Content-Type: application/json' -d '{"size": 110}'
+```
+
+With several frames reporting there, add `"device"`, the name `/debug` gives it.
+
 ### Releases and updates over Wi-Fi
 
-Tagging `vX.Y.Z` runs the release workflow: it builds the asset pack and the
+Tagging `vX.Y.Z` runs the release workflow: it builds the asset packs and the
 firmware, signs an update manifest, attaches everything to a GitHub release,
-and redeploys the Pages site. The site has two jobs:
+and redeploys the Pages site. A pack takes up to 40 minutes to draw, so the
+workflow keeps those of the last release that nothing has changed for
+(`recipes.json` in a release says what its packs were made from). The site has
+two jobs:
 
 - a web installer: plug a frame in, click install, and Chrome or Edge writes
   the firmware and artwork in one go;
@@ -194,7 +233,8 @@ signal and firmware to the render host, which lists the reports on its settings
 port at `/debug`.
 
 Reports carry no network name, password, station or location, and the server
-keeps only the fields it knows. Without an address a frame never sends one.
+keeps only the fields it knows. Its answer can only change how the picture is
+drawn. Without an address a frame never sends one.
 
 ### Charging
 

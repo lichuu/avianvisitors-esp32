@@ -1,6 +1,6 @@
 // Runs the board's collage renderer on a PC.
 //   g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/collage/collage.cpp -o render_host
-//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--window=l,r,t,b] [--rulers] [--outline] [--setup] [--year] "Cyanocitta cristata=40" "Poecile atricapillus=25*" ...
+//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--window=l,r,t,b] [--rulers] [--outline] [--size=100] [--setup] [--year] "Cyanocitta cristata=40" "Poecile atricapillus=25*" ...
 // A * after a count marks a new bird, which gets a star.
 // frame.bin is what the panel would be sent; server/panel.py's unpack() turns it into a PNG.
 #include <cstdio>
@@ -38,6 +38,7 @@ int main(int argc, char **argv) {
       sscanf(argv[i] + 9, "%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3]);
       options.behindMat(at[0] * 10, at[1] * 10, at[2] * 10, at[3] * 10);
     }
+    else if (!strncmp(argv[i], "--size=", 7)) options.size = atoi(argv[i] + 7) / 100.0f;
     else if (!strncmp(argv[i], "--seed=", 7)) options.seed = atoi(argv[i] + 7);
     else if (!strncmp(argv[i], "--footer=", 9)) options.footer = argv[i] + 9;
     else if (!strncmp(argv[i], "--battery=", 10)) options.battery = atoi(argv[i] + 10);

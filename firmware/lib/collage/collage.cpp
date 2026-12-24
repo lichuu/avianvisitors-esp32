@@ -940,7 +940,12 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
 
   // Upstream display.py's mat_and_center: a 1:sqrt(2) opening centred on the
   // panel, a fixed-height title, a gap, and the collage in what is left.
-  float boxH = HEIGHT * options.opening, boxW = boxH / 1.41421f;
+  // However large the owner wants it, it keeps clear of the mat, which may sit
+  // a few millimetres off.
+  constexpr float CLEAR = 36;
+  float windowW = options.window[1] - options.window[0], windowH = options.window[3] - options.window[2];
+  float roomW = std::min(HEIGHT * options.opening / 1.41421f * options.collageWidth * options.size, windowW - 2 * CLEAR);
+  float boxH = std::min(HEIGHT * options.opening * options.size, windowH - 2 * CLEAR), boxW = boxH / 1.41421f;
   char yearTitle[40] = "~year";
   if (!options.eyebrow) strcpy(yearTitle, "~year-headline");
   const uint8_t *forYear = options.year ? find(pack, yearTitle) : nullptr;  // an older pack has none
@@ -957,7 +962,7 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
   bool footer = options.footer && *options.footer, large = options.battery >= 0 && options.charging;
   float footerH = footer ? get<uint16_t>(font + 6) + FOOTER_GAP : 0;
   if (large) footerH += LARGE_METER.h + LARGE_METER_GAP;
-  float roomW = boxW * options.collageWidth, roomH = boxH - titleH - gap - footerH;
+  float roomH = boxH - titleH - gap - footerH;
 
   Box bounds{0, 0, 1, 1};
   float scale = 1;

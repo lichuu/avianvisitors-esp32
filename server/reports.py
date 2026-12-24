@@ -7,6 +7,12 @@ never carry a network name, password, station or location. Reports arrive on
 the public port (a frame away from home has no other way in), so anyone could
 post one: storage is capped per frame and in frames (a new frame replaces the
 one silent longest), and nothing in a report is acted on.
+
+A sleeping frame cannot be reached, so a change to its picture is left here:
+POST /api/frame on the settings port, {"size": 110}. The answer to the frame's
+next report carries it, with a number the frame reports back once it has made
+the change. What a frame takes this way is in firmware/src/standalone/adjust.h;
+it is only ever how the picture is drawn, so the answer needs no secrecy.
 """
 from __future__ import annotations
 
@@ -22,6 +28,7 @@ FIELDS = {
     "wake": str, "reset": str,
     "battery_mv": int, "battery_pct": int, "rssi": int, "channel": int, "awake_ms": int,
     "heap": int, "psram": int, "failures": int, "update_tries": int, "clock": int,
+    "size": int, "wish": int,
     "usb": bool, "charging": bool,
 }
 TEXT_LIMIT = 160
@@ -29,6 +36,30 @@ DEVICE = re.compile(r"[0-9a-f]{12}")
 KEEP_PER_DEVICE = 500
 MAX_DEVICES = 20
 MAX_BODY = 4096
+SIZES = range(70, 121)  # Settings::SMALLEST to LARGEST
+
+
+def clean_wish(asked) -> dict:
+    """The changes to leave for a frame, or ValueError. The rules are the
+    frame's own (adjust.cpp), so that a mistake shows now and not in hours."""
+    if not isinstance(asked, dict) or not asked:
+        raise ValueError("send a JSON object with what to change")
+    for name, value in asked.items():
+        if name == "size":
+            if type(value) is not int or value not in SIZES:
+                raise ValueError(f"size: a whole number from {SIZES[0]} to {SIZES[-1]}")
+        elif name in ("names", "eyebrow"):
+            if not isinstance(value, bool):
+                raise ValueError(f"{name}: true or false")
+        elif name == "mat":
+            if value is not None and not (isinstance(value, list) and len(value) == 4
+                                          and all(type(v) in (int, float) for v in value)
+                                          and 0 <= value[0] <= value[1] - 40 and value[1] <= 120
+                                          and 0 <= value[2] <= value[3] - 56 and value[3] <= 160):
+                raise ValueError("mat: left, right, top and bottom on the frame's rulers, or null")
+        else:
+            raise ValueError(f"{name[:24]}: not a setting")
+    return asked
 
 
 class Reports:
@@ -40,6 +71,8 @@ class Reports:
             db.execute("CREATE TABLE IF NOT EXISTS reports("
                        "id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL)")
             db.execute("CREATE INDEX IF NOT EXISTS reports_device ON reports(device, id)")
+            db.execute("CREATE TABLE IF NOT EXISTS wishes("
+                       "id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL UNIQUE, body TEXT NOT NULL)")
 
     def _db(self):
         return sqlite3.connect(self.path, timeout=5)
@@ -85,7 +118,33 @@ class Reports:
             db.execute("DELETE FROM reports WHERE device = ? AND id NOT IN "
                        "(SELECT id FROM reports WHERE device = ? ORDER BY id DESC LIMIT ?)",
                        (device, device, KEEP_PER_DEVICE))
-        return {"ok": True}
+            wish = db.execute("SELECT id, body FROM wishes WHERE device = ?", (device,)).fetchone()
+            if wish and kept.get("wish") == wish[0]:
+                db.execute("DELETE FROM wishes WHERE id = ?", (wish[0],))
+                wish = None
+        return {"ok": True, "wish": wish[0], "settings": json.loads(wish[1])} if wish else {"ok": True}
+
+    def ask(self, asked) -> dict:
+        """Leaves changes for a frame: {"device": ..., "size": 110}. With one
+        frame reporting here, "device" can be left out. Adds to what is
+        already waiting."""
+        if not isinstance(asked, dict):
+            raise ValueError("send a JSON object with what to change")
+        asked = dict(asked)
+        device = asked.pop("device", None)
+        clean_wish(asked)
+        with self.lock, self._db() as db:
+            known = [row[0] for row in db.execute("SELECT DISTINCT device FROM reports")]
+            if device is None and len(known) == 1:
+                device = known[0]
+            if device not in known:
+                raise ValueError("no frame has reported here" if not known else "device: one of " + ", ".join(sorted(known)))
+            waiting = db.execute("SELECT body FROM wishes WHERE device = ?", (device,)).fetchone()
+            if waiting:
+                asked = {**json.loads(waiting[0]), **asked}
+                db.execute("DELETE FROM wishes WHERE device = ?", (device,))
+            db.execute("INSERT INTO wishes(device, body) VALUES(?, ?)", (device, json.dumps(asked)))
+        return {"device": device, "waiting": asked}
 
     def listing(self, limit: int = 100) -> dict:
         """Every frame, newest report first, with its recent reports."""
@@ -98,6 +157,7 @@ class Reports:
                 rows = db.execute("SELECT at, body FROM reports WHERE device = ? ORDER BY id DESC LIMIT ?",
                                   (device, limit)).fetchall()
                 count = db.execute("SELECT COUNT(*) FROM reports WHERE device = ?", (device,)).fetchone()[0]
-                frames.append({"device": device, "count": count,
+                wish = db.execute("SELECT body FROM wishes WHERE device = ?", (device,)).fetchone()
+                frames.append({"device": device, "count": count, "waiting": json.loads(wish[0]) if wish else None,
                                "reports": [dict(json.loads(body), at=at) for at, body in rows]})
         return {"now": int(time.time()), "frames": frames}

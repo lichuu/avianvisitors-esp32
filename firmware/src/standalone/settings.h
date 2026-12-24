@@ -10,6 +10,8 @@ struct Settings {
   String zip, country = "us", station;
   bool names = true;
   bool eyebrow = true;  // the small "Avian Visitors" line above the headline
+  int size = 100;       // the picture's size, in percent of the usual
+  static constexpr int SMALLEST = 70, LARGEST = 120;
   bool mat = true;      // the frame has its mat in; false draws to the panel's edges
   // Where the mat's window sits over the panel, in pixels, read off the
   // alignment rulers. All zero: not measured, so the window is taken to be
@@ -60,6 +62,7 @@ struct Settings {
     station = p.getString("station", "");
     names = p.getBool("names", true);
     eyebrow = p.getBool("eyebrow", true);
+    size = p.getInt("size", 100);
     mat = p.getBool("mat", true);
     matLeft = p.getInt("matLeft", 0);
     matRight = p.getInt("matRight", 0);
@@ -92,6 +95,7 @@ struct Settings {
     p.putString("station", station);
     p.putBool("names", names);
     p.putBool("eyebrow", eyebrow);
+    p.putInt("size", size);
     p.putBool("mat", mat);
     p.putInt("matLeft", matLeft);
     p.putInt("matRight", matRight);

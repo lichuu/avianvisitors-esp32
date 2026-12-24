@@ -160,7 +160,9 @@ function frameCard(frame, now) {
       fact("Battery", battery(last) + (last.charging ? " · charging" : last.usb ? " · USB" : "")),
       fact("Wi-Fi", last.rssi != null ? `${last.rssi} dBm, ch ${last.channel}` : "?", last.rssi < -80),
       fact("Last wake", `${last.event || "?"} · ${last.wake || "?"}`),
-      fact("Failures", String(last.failures ?? 0), last.failures > 0)));
+      fact("Failures", String(last.failures ?? 0), last.failures > 0),
+      ...(last.size ? [fact("Picture size", `${last.size}%`)] : []),
+      ...(frame.waiting ? [fact("Waiting for it", JSON.stringify(frame.waiting))] : [])));
   const chart = batteryChart(frame.reports);
   if (chart) card.append(chart);
   const head = $("tr", {}, ...["Time", "Event", "What it did", "Battery", "USB", "Wi-Fi", "Awake", "Wake / reset", "Firmware"]

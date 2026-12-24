@@ -25,6 +25,7 @@ ADMIN_PORT is for the owner and should stay on the home network:
   GET /status      JSON: current frame, last check, last error
   GET/POST /api/config, POST /api/check, POST /api/firmware   the settings page
   GET /debug       the frames' health reports; /api/debug has them as JSON
+  POST /api/frame  leaves a change to its picture for a sleeping frame (reports.py)
   ...and the frame's endpoints above, so the settings page can show the frame
 """
 from __future__ import annotations
@@ -441,6 +442,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/check":
             frame.wake.set()
             return self._json(200, {"ok": True})
+        if self.path == "/api/frame":
+            try:
+                return self._json(200, self.reports.ask(json.loads(body)))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
         if self.path != "/api/config":
             return self._json(404, {"error": "not found"})
         try:

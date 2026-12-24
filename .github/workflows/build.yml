@@ -38,6 +38,8 @@ jobs:
         run: g++ -O2 -std=c++17 -Wall -Ifirmware/lib/charge tools/charge_test.cpp -o charge_test && ./charge_test
       - name: New bird tests
         run: g++ -O2 -std=c++17 -Wall -Ifirmware/lib/firsts tools/firsts_test.cpp -o firsts_test && ./firsts_test
-      - name: Panel packing tests
+      - name: Setup screen swap test
+        run: uv run --with 'Pillow>=10,<12' python tools/setup_screen_test.py
+      - name: Panel packing and report tests
         working-directory: server
-        run: uv run --with 'Pillow>=10,<12' python -m unittest test_panel
+        run: uv run --with 'Pillow>=10,<12' python -m unittest test_panel test_reports

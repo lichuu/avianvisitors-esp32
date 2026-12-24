@@ -7,6 +7,7 @@
 // compiled out and the frame never phones anywhere but BirdWeather.
 #pragma once
 
+#include <Arduino.h>
 #include <cstdint>
 #include <functional>
 
@@ -17,11 +18,12 @@
 // "art"), or "" for the built-in art. Call with Wi-Fi up.
 //
 // Someone waiting for it (`now`) is not held to the few hours either.
-// `installing` is called just before anything is downloaded. Returns how it
-// went, if the frame is still running.
+// `installing` is called just before anything is downloaded, with what it is
+// ("Updating to 1.4.0"). Returns how it went, if the frame is still running.
+using Installing = std::function<void(const String &what)>;
 enum class Looked { NOT_YET, NOTHING_NEW, NO_ANSWER, FAILED };
 Looked checkForUpdate(const uint8_t *pack, const char *art, bool now = false,
-                      const std::function<void()> &installing = nullptr);
+                      const Installing &installing = nullptr);
 
 // Allows an update that has failed too often another try: the owner asked.
 void tryAgain();

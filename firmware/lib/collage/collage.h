@@ -39,6 +39,7 @@ struct Options {
   float saturation = 0.6f;   // ink saturation, as upstream's `saturation`
   float opening = 0.95f;     // content height as a fraction of the panel
   float collageWidth = 0.9f; // collage width as a fraction of the opening
+  float size = 1;            // everything but the footer, larger or smaller; it stops short of the window's edges
   float shiftDown = 0;       // moves the opening and everything in it down, in pixels
   float shiftRight = 0;      // and to the right
   bool outline = false;      // draw a thin line just inside the measured mat window

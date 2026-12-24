@@ -252,7 +252,7 @@ void benchNoteFirmware() {
         bool networkTime = false;
         if (!report::enabled()) error = "no address: set report <url>";
         else if (WiFi.status() != WL_CONNECTED && !connect(networkTime)) error = "could not join Wi-Fi";
-        else if (!report::send("asked")) error = "the server did not take it";
+        else if (!report::send("asked", settings.size)) error = "the server did not take it";
       } else if (command == "clock") {
         timeval at = {time_t(rest.toInt()), 0};
         if (at.tv_sec < CLOCK_IS_SET) error = "give the time as unix seconds";
