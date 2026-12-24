@@ -133,6 +133,9 @@ jobs:
         run: gh release create "$TAG" dist/* --generate-notes --verify-tag
 
   # The Pages site bundles the release created above, so it deploys after it.
+  # The condition is spelled out because a skipped `sets` job, when every pack was
+  # kept, would otherwise skip this one too.
   pages:
     needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     uses: ./.github/workflows/pages.yml
