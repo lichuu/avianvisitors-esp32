@@ -6,6 +6,8 @@
 
 void checkForUpdate(const uint8_t *, const char *) {}
 void checkSoon() {}
+bool artworkDue(const char *) { return false; }
+bool updatesReachable() { return true; }
 const char *updateUrl() { return ""; }
 
 #else
@@ -145,6 +147,10 @@ void installPack(JsonVariant entry, const uint8_t *pack) {
     // Leave no half-pack that could pass for a whole one.
     esp_partition_erase_range(part, 0, SPI_FLASH_SEC_SIZE);
     Serial.println("update: artwork download failed; will retry at the next wake");
+  } else {
+    Preferences state;
+    state.begin("state");
+    state.putBool("newArt", true);  // worth a redraw: see run()
   }
   ESP.restart();
 }
@@ -159,11 +165,22 @@ void checkSoon() {
   state.remove("checked");
 }
 
+bool artworkDue(const char *art) {
+  Preferences state;
+  state.begin("update", true);
+  return state.getString("art", "") != art;
+}
+
+bool updatesReachable() {
+  JsonDocument manifest;
+  return fetchManifest(manifest);
+}
+
 void checkForUpdate(const uint8_t *pack, const char *art) {
   Preferences state;
   state.begin("update");
   int64_t now = time(nullptr);
-  if (pack && now - state.getLong64("checked", 0) < CHECK_SECONDS) return;
+  if (pack && !artworkDue(art) && now - state.getLong64("checked", 0) < CHECK_SECONDS) return;
   state.putLong64("checked", now);
   state.end();
   JsonDocument manifest;
@@ -174,6 +191,9 @@ void checkForUpdate(const uint8_t *pack, const char *art) {
   Serial.printf("update: manifest offers version %s\n", manifest["version"] | "?");
   // Firmware first: a new pack format needs the firmware that reads it.
   if (pack) installFirmware(manifest["firmware"]);
+  state.begin("update");
+  state.putString("art", art);
+  state.end();
   JsonVariant artwork = manifest["assets"];
   if (art && *art) {
     artwork = manifest["art"][art];

@@ -10,12 +10,18 @@
 struct Sighting {
   String sci;
   uint32_t count;
+  bool isNew = false;  // never heard here before this week: see lib/firsts
 };
 
 // Fills `birds` with up to ten species the asset pack can draw, most heard
 // first. Returns false if a lookup failed; true with no birds means nothing
 // drawable was heard.
 bool fetchBirds(const Settings &settings, const uint8_t *pack, std::vector<Sighting> &birds);
+
+// The most heard birds of a whole calendar year, and a line with its totals:
+// "2026: 115 species, 127,264 calls". False if the lookup failed or the year
+// has too little in it to look back on.
+bool fetchYear(const Settings &settings, const uint8_t *pack, int year, std::vector<Sighting> &birds, String &totals);
 
 struct Station {
   String id, name;

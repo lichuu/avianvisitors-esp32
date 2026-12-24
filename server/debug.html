@@ -157,7 +157,7 @@ function frameCard(frame, now) {
     $("div", { class: "facts" },
       fact("Build", last.build || "?"),
       fact("Firmware", last.previous ? `${firmware} (was ${last.previous.slice(0, 8)})` : firmware),
-      fact("Battery", battery(last) + (last.usb ? " · USB" : "")),
+      fact("Battery", battery(last) + (last.charging ? " · charging" : last.usb ? " · USB" : "")),
       fact("Wi-Fi", last.rssi != null ? `${last.rssi} dBm, ch ${last.channel}` : "?", last.rssi < -80),
       fact("Last wake", `${last.event || "?"} · ${last.wake || "?"}`),
       fact("Failures", String(last.failures ?? 0), last.failures > 0)));

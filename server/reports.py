@@ -22,7 +22,7 @@ FIELDS = {
     "wake": str, "reset": str,
     "battery_mv": int, "battery_pct": int, "rssi": int, "channel": int, "awake_ms": int,
     "heap": int, "psram": int, "failures": int, "update_tries": int, "clock": int,
-    "usb": bool,
+    "usb": bool, "charging": bool,
 }
 TEXT_LIMIT = 160
 DEVICE = re.compile(r"[0-9a-f]{12}")

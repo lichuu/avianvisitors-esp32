@@ -15,7 +15,9 @@
 namespace report {
 namespace {
 
+String address;
 String lastOutcome;
+bool onCharger = false;
 String previousFirmware;
 bool changed = false;
 
@@ -51,11 +53,16 @@ String deviceId() {
 
 }  // namespace
 
+void sendTo(const String &url) {
+  address = url;
 #ifdef REPORT_URL
-bool enabled() { return true; }
-#else
-bool enabled() { return false; }
+  if (!address.length()) address = REPORT_URL;
 #endif
+}
+
+bool enabled() { return address.length(); }
+
+void charging(bool on) { onCharger = on; }
 
 void outcome(const String &what) { lastOutcome = what; }
 
@@ -72,11 +79,7 @@ bool firmwareChanged() {
 }
 
 bool send(const char *event) {
-#ifndef REPORT_URL
-  (void)event;
-  return false;
-#else
-  if (WiFi.status() != WL_CONNECTED) return false;
+  if (!enabled() || WiFi.status() != WL_CONNECTED) return false;
   JsonDocument doc;
   doc["device"] = deviceId();
   doc["event"] = event;
@@ -97,6 +100,7 @@ bool send(const char *event) {
     doc["battery_pct"] = battery::percent(mv);
   }
   doc["usb"] = bool(Serial);
+  doc["charging"] = onCharger;
   doc["rssi"] = WiFi.RSSI();
   doc["channel"] = WiFi.channel();
   doc["wake"] = wakeName();
@@ -121,13 +125,12 @@ bool send(const char *event) {
   String body;
   serializeJson(doc, body);
 
-  String url = REPORT_URL;
   WiFiClientSecure tls;  // nothing in a report is secret, so the certificate is not checked
   WiFiClient plain;
   tls.setInsecure();
   HTTPClient http;
   http.setTimeout(8000);
-  bool begun = url.startsWith("https:") ? http.begin(tls, url) : http.begin(plain, url);
+  bool begun = address.startsWith("https:") ? http.begin(tls, address) : http.begin(plain, address);
   int code = -1;
   if (begun) {
     http.addHeader("Content-Type", "application/json");
@@ -144,7 +147,6 @@ bool send(const char *event) {
     note.end();
   }
   return code == 200;
-#endif
 }
 
 }  // namespace report

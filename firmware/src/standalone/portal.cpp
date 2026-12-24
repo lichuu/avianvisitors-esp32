@@ -44,7 +44,12 @@ Settings fromForm(WebServer &form, Settings next) {
   next.quietEnd = constrain(form.arg("quietEnd").toInt(), 0, 23);
   next.upsideDown = form.hasArg("upsideDown");
   next.mat = form.hasArg("mat");
+  next.batteryMah = constrain(form.arg("batteryMah").toInt(), 500, 30000);
+  next.reportUrl = form.arg("reportUrl");
+  next.reportUrl.trim();
+  if (!next.reportUrl.startsWith("http://") && !next.reportUrl.startsWith("https://")) next.reportUrl = "";
   if (form.hasArg("art")) next.art = form.arg("art");
+  if (form.hasArg("holidayArt")) next.holidayArt = form.arg("holidayArt");
   Settings before = next;
   next.align(form.arg("matLeft").toFloat(), form.arg("matRight").toFloat(), form.arg("matTop").toFloat(),
              form.arg("matBottom").toFloat());
@@ -174,7 +179,7 @@ void runPortal(Settings &settings, const std::function<void()> &drawRulers) {
                                         "<p><a href=/>Back</a></p>"));
       return;
     }
-    if (next.art != settings.art) checkSoon();  // fetch the chosen artwork at the first wake
+    if (next.art != settings.art || next.holidayArt != settings.holidayArt) checkSoon();  // fetch the chosen artwork at the first wake
     settings = next;
     settings.save();
     server.send(200, "text/html",

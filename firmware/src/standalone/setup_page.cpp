@@ -234,7 +234,11 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
           "<label class=c style=margin-top:14px><input type=checkbox name=upsideDown" +
           String(s.upsideDown ? " checked" : "") + "> The picture is upside down</label>"
           "<label class=c><input type=checkbox name=mat" + String(s.mat ? " checked" : "") +
-          "> The frame has its mat in<small>Untick to draw right to the panel's edges.</small></label>";
+          "> The frame has its mat in<small>Untick to draw right to the panel's edges.</small></label>"
+          "<label>Battery size (mAh)<input type=number name=batteryMah min=500 max=30000 value=" + String(s.batteryMah) +
+          "><small>Printed on the battery. Used to say how long charging will take.</small></label>"
+          "<label>Send battery reports to<input type=text name=reportUrl autocapitalize=none autocorrect=off "
+          "spellcheck=false placeholder=\"nowhere\" value=\"" + escapeHtml(s.reportUrl) + "\"></label>";
   if (ART_SETS[0].key) {
     html += "<label>Artwork<select name=art>";
     html += option("", "Japanese Woodblock: Western North America (built in)", !s.art.length());
@@ -247,6 +251,13 @@ String setupPage(const Settings &s, const std::vector<String> &networks) {
     html += "</select><small>The frame downloads a new set after you save, which takes a few minutes. Sets that "
             "add birds draw the rest in the built-in art; a set for another region holds that region's birds only."
             "</small></label>";
+    html += "<label>Holiday artwork, December 18 to 31<select name=holidayArt>";
+    html += option(Settings::AUTOMATIC, "Santa hats", s.holidayArt == Settings::AUTOMATIC);
+    html += option("", "Off", !s.holidayArt.length());
+    for (const ArtSet *set = ART_SETS; set->key; set++) {
+      if (!strncmp(set->key, "holiday-", 8) && strcmp(set->key, Settings::SANTA_HATS)) html += option(set->key, set->name, s.holidayArt == set->key);
+    }
+    html += "</select><small>The usual artwork comes back on New Year's Day. If you chose another set above, pick its holiday version here.</small></label>";
   }
   // The four ruler readings, in ruler units; empty until the owner has measured.
   auto reading = [&](const char *label, const char *name, int pixels) {

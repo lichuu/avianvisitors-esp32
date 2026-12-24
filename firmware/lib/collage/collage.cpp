@@ -28,7 +28,8 @@ namespace {
 // blobs    5 x (u32 offset, length): title image, empty-nest image, setup
 //          screen, title image without its small first line, footer font
 // index    sprites x (char slug[40], u32 offset), sorted by slug; "<slug>-2" is
-//          the flight pose
+//          the flight pose. "~year" and "~year-headline" are not birds but
+//          title images, with and without the small first line
 // sprite   u16 artW, artH (aspect), maskW, maskH, maskBytes; u8 labels
 //          mask bits (row-major, MSB first)
 //          labels x (u32 length, label)
@@ -138,9 +139,8 @@ void slugify(const char *sci, char out[40], bool flight) {
   memset(out + n, 0, 40 - n);
 }
 
-const uint8_t *findSprite(const uint8_t *pack, const char *sci, bool flight) {
-  char slug[40];
-  slugify(sci, slug, flight);
+// What the index has under a name padded with zeros to 40 bytes, or null.
+const uint8_t *find(const uint8_t *pack, const char slug[40]) {
   const uint8_t *index = pack + HEADER_BYTES + BLOB_TABLE_BYTES;
   int low = 0, high = Header(pack).sprites - 1;
   while (low <= high) {
@@ -152,6 +152,12 @@ const uint8_t *findSprite(const uint8_t *pack, const char *sci, bool flight) {
     else low = mid + 1;
   }
   return nullptr;
+}
+
+const uint8_t *findSprite(const uint8_t *pack, const char *sci, bool flight) {
+  char slug[40];
+  slugify(sci, slug, flight);
+  return find(pack, slug);
 }
 
 // Decodes an alpha blob to one 0..15 byte per pixel; null if memory ran out
@@ -193,7 +199,12 @@ struct Tile {
   std::vector<uint16_t> cells;  // silhouette cells that are on: x, y pairs
   const uint8_t *label = nullptr;
   float labelScale = 1;
-  Box labelBox{};               // relative to the tile's top-left
+  float labelX = 0, labelY = 0; // the label's origin, relative to the tile's top-left
+  Box labelBox{};               // likewise
+  bool isNew = false;           // has a star
+  Box star{};                   // the room it takes, likewise
+  const uint8_t *measured = nullptr;  // the label `pen` was measured on
+  float pen = 0;                // the width of its pen line as captured, css px
   explicit Tile(const uint8_t *p) : sprite(p) {}
 };
 
@@ -204,6 +215,13 @@ struct Tuning {
       : budget(n <= 4 ? 0.46f : n <= 12 ? 0.40f : n <= 24 ? 0.34f : 0.28f),
         minArea(n <= 8 ? 0.0100f : n <= 20 ? 0.0075f : 0.0055f) {}
 };
+
+float strokeWidth(const uint8_t *alpha, int w, int h);
+
+// Upstream sizes a small bird's name for a screen; on the panel it is too fine
+// to read. A name whose pen line would be thinner than this (css px) is drawn
+// larger, up to MAX_LIFT times, so small names grow and large ones stay put.
+constexpr float MIN_PEN = 1.0f, MAX_LIFT = 1.3f;
 
 // Upstream draws a label afresh for every tile size. The pack has it at a few
 // sizes; take the nearest and scale it with the bird.
@@ -220,8 +238,102 @@ void assignLabel(Tile &t, bool names) {
   }
   if (!t.label) return;
   LabelRecord l(t.label);
-  float s = t.labelScale = t.w / l.tileW;
-  t.labelBox = {l.dx * s, l.dy * s, (l.dx + l.w) * s, (l.dy + l.h) * s};
+  float s = t.w / l.tileW;
+  if (t.measured != t.label) {
+    t.measured = t.label;
+    t.pen = 0;
+    if (uint8_t *alpha = unpackAlpha(l.alpha, l.alphaBytes, l.inkW, l.inkH)) {
+      t.pen = strokeWidth(alpha, l.inkW, l.inkH) * l.w / l.inkW;
+      free(alpha);
+    }
+  }
+  float lift = t.pen > 0 ? std::clamp(MIN_PEN / (t.pen * s), 1.0f, MAX_LIFT) : 1;
+  t.labelScale = s * lift;
+  // A lifted name grows away from its bird, so it does not run over it.
+  float midX = (l.dx + l.w / 2) * s, midY = (l.dy + l.h / 2) * s;
+  float awayX = midX - t.w / 2, awayY = midY - t.h / 2, away = hypotf(awayX, awayY);
+  if (away > 0) {
+    awayX /= away;
+    awayY /= away;
+    float grown = (lift - 1) * s * (fabsf(awayX) * l.w + fabsf(awayY) * l.h) / 2;
+    midX += awayX * grown;
+    midY += awayY * grown;
+  }
+  float w = l.w * t.labelScale, h = l.h * t.labelScale;
+  t.labelX = midX - w / 2;
+  t.labelY = midY - h / 2;
+  t.labelBox = {t.labelX, t.labelY, t.labelX + w, t.labelY + h};
+}
+
+// Calls visit(box) for each piece of a bird's silhouette and then of its name,
+// relative to the tile's top-left. Stops, and returns true, once visit does.
+template <typename F>
+bool eachPiece(const Tile &t, F visit) {
+  float sx = t.w / t.sprite.maskW, sy = t.h / t.sprite.maskH;
+  for (size_t i = 0; i < t.cells.size(); i += 2) {
+    float x = t.cells[i], y = t.cells[i + 1];
+    if (visit(Box{x * sx, y * sy, (x + 1) * sx, (y + 1) * sy}, false)) return true;
+  }
+  if (!t.label) return false;
+  LabelRecord l(t.label);
+  float s = t.labelScale;
+  for (int i = 0; i < l.cells; i++) {
+    const uint8_t *c = l.cellData + i * 8;
+    if (visit(Box{t.labelX + (get<int16_t>(c) / 4.0f - l.dx) * s, t.labelY + (get<int16_t>(c + 2) / 4.0f - l.dy) * s,
+                  t.labelX + (get<int16_t>(c + 4) / 4.0f - l.dx) * s, t.labelY + (get<int16_t>(c + 6) / 4.0f - l.dy) * s}, true)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// A new bird's star stands before its name, or by its head if names are off,
+// on the nearest spot there that is clear of the bird and the lettering.
+constexpr float STAR = 14, STAR_MARGIN = 2;   // across, and clear on each side; css px
+constexpr int STAR_REACH = 40, STAR_STEP = 2;  // how far to look for that spot
+
+void placeStar(Tile &t) {
+  if (!t.isNew) return;
+  constexpr float HALF = STAR / 2 + STAR_MARGIN;
+  float wantX = t.w * 0.85f, wantY = -HALF;
+  if (t.label) {
+    float first = 1e9f;
+    eachPiece(t, [&](const Box &b, bool lettering) {
+      if (lettering && b.x0 < first) {
+        first = b.x0;
+        wantX = b.x0 - HALF;
+        wantY = (b.y0 + b.y1) / 2;
+      }
+      return false;
+    });
+  }
+  float best = 1e9f, x = wantX, y = wantY;
+  for (int dy = -STAR_REACH; dy <= STAR_REACH; dy += STAR_STEP) {
+    for (int dx = -STAR_REACH; dx <= STAR_REACH; dx += STAR_STEP) {
+      float distance = hypotf(dx, dy), atX = wantX + dx, atY = wantY + dy;
+      if (distance >= best) continue;
+      Box room{atX - HALF, atY - HALF, atX + HALF, atY + HALF};
+      bool taken = eachPiece(t, [&](const Box &b, bool) {
+        return b.x0 < room.x1 && b.x1 > room.x0 && b.y0 < room.y1 && b.y1 > room.y0;
+      });
+      if (taken) continue;
+      best = distance;
+      x = atX;
+      y = atY;
+    }
+  }
+  t.star = {x - HALF, y - HALF, x + HALF, y + HALF};
+}
+
+// Everything a tile draws, relative to its top-left: the bird, its name, its star.
+Box extent(const Tile &t) {
+  Box all{0, 0, t.w, t.h};
+  auto include = [&](const Box &b) {
+    all = {std::min(all.x0, b.x0), std::min(all.y0, b.y0), std::max(all.x1, b.x1), std::max(all.y1, b.y1)};
+  };
+  if (t.label) include(t.labelBox);
+  if (t.isNew) include(t.star);
+  return all;
 }
 
 // Upstream's maskPack: place the largest tile in the centre, then spiral each
@@ -306,22 +418,10 @@ class Packer {
 
   template <typename F>
   void eachRange(const Tile &t, float tx, float ty, F visit) const {
-    float sx = t.w / t.sprite.maskW, sy = t.h / t.sprite.maskH;
-    for (size_t i = 0; i < t.cells.size(); i += 2) {
-      float x = t.cells[i], y = t.cells[i + 1];
-      if (visit(range(tx + x * sx, ty + y * sy, tx + (x + 1) * sx, ty + (y + 1) * sy), pad_)) return;
-    }
-    if (!t.label) return;
-    LabelRecord l(t.label);
-    for (int i = 0; i < l.cells; i++) {
-      const uint8_t *c = l.cellData + i * 8;
-      float s = t.labelScale / 4;
-      if (visit(range(tx + get<int16_t>(c) * s, ty + get<int16_t>(c + 2) * s, tx + get<int16_t>(c + 4) * s,
-                      ty + get<int16_t>(c + 6) * s),
-                std::min(pad_, LABEL_PAD))) {
-        return;
-      }
-    }
+    auto placed = [&](const Box &b, bool lettering) {
+      return visit(range(tx + b.x0, ty + b.y0, tx + b.x1, ty + b.y1), lettering ? std::min(pad_, LABEL_PAD) : pad_);
+    };
+    if (!eachPiece(t, placed) && t.isNew) placed(t.star, true);
   }
 
   bool collides(const Tile &t, float tx, float ty) const {
@@ -352,9 +452,7 @@ class Packer {
   }
 
   bool offGrid(const Tile &t, float tx, float ty) const {
-    if (tx < 0 || ty < 0 || tx + t.w > W_ || ty + t.h > H_) return true;
-    if (!t.label) return false;
-    const Box &b = t.labelBox;
+    Box b = extent(t);
     return tx + b.x0 < 0 || ty + b.y0 < 0 || tx + b.x1 > W_ || ty + b.y1 > H_;
   }
 
@@ -369,11 +467,11 @@ Box clusterBounds(const std::vector<Tile *> &tiles) {
   Box b{1e9f, 1e9f, -1e9f, -1e9f};
   for (const Tile *t : tiles) {
     if (!t->placed) continue;
-    Box l = t->label ? t->labelBox : Box{0, 0, t->w, t->h};
-    b.x0 = std::min(b.x0, t->x + std::min(0.0f, l.x0));
-    b.y0 = std::min(b.y0, t->y + std::min(0.0f, l.y0));
-    b.x1 = std::max(b.x1, t->x + std::max(t->w, l.x1));
-    b.y1 = std::max(b.y1, t->y + std::max(t->h, l.y1));
+    Box all = extent(*t);
+    b.x0 = std::min(b.x0, t->x + all.x0);
+    b.y0 = std::min(b.y0, t->y + all.y0);
+    b.x1 = std::max(b.x1, t->x + all.x1);
+    b.y1 = std::max(b.y1, t->y + all.y1);
   }
   return b;
 }
@@ -422,6 +520,7 @@ Box layout(const Header &head, std::vector<Tile> &tiles, std::vector<uint32_t> c
     t.w = sqrtf(t.area * t.aspect);
     t.h = t.w / t.aspect;
     assignLabel(t, names);
+    placeStar(t);
     order.push_back(&t);
   }
 
@@ -442,6 +541,7 @@ Box layout(const Header &head, std::vector<Tile> &tiles, std::vector<uint32_t> c
       t->w *= scale;
       t->h *= scale;
       assignLabel(*t, names);
+      placeStar(*t);
     }
     packer.pack(order);
     b = clusterBounds(order);
@@ -634,6 +734,68 @@ bool drawText(Canvas &canvas, const uint8_t *font, const char *text, float centr
   return true;
 }
 
+// Fills a shape with ink. Its corners are fractions of the box it stands in.
+template <size_t N>
+void fillShape(Canvas &canvas, const float (&corners)[N][2], float left, float top, float w, float h) {
+  for (int y = std::max(0, int(top)); y < std::min(HEIGHT, int(ceilf(top + h))); y++) {
+    for (int x = std::max(0, int(left)); x < std::min(WIDTH, int(ceilf(left + w))); x++) {
+      bool inside = false;  // of the outline, by counting the sides to the right of this pixel's middle
+      float px = (x + 0.5f - left) / w, py = (y + 0.5f - top) / h;
+      for (size_t i = 0, j = N - 1; i < N; j = i++) {
+        float ax = corners[i][0], ay = corners[i][1], bx = corners[j][0], by = corners[j][1];
+        if ((ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax) inside = !inside;
+      }
+      if (inside) canvas.px[y * WIDTH + x] = SOLID_INK;
+    }
+  }
+}
+
+// Five points, a little plumper than the usual star so it keeps its shape small.
+void drawStar(Canvas &canvas, float left, float top, float size) {
+  float corners[10][2];
+  for (int i = 0; i < 10; i++) {
+    float reach = i % 2 ? 0.23f : 0.5f, turn = i * float(M_PI) / 5;
+    corners[i][0] = 0.5f + reach * sinf(turn);
+    corners[i][1] = 0.5f - reach * cosf(turn);
+  }
+  fillShape(canvas, corners, left, top, size, size);
+}
+
+// A battery: an outline filled from the left, with a bolt before it if
+// charging. Sizes are panel pixels.
+struct Meter {
+  int w, h, line, nub, gap;
+};
+constexpr Meter CORNER_METER{26, 13, 2, 2, 2}, LARGE_METER{92, 42, 4, 6, 4};
+constexpr int CORNER_INSET = 34;  // from the window's edges: the mat may sit a few millimetres off
+constexpr int LARGE_METER_GAP = 14, BOLT_GAP = 12;
+
+int boltWidth(const Meter &m) { return m.h * 5 / 8; }
+int meterWidth(const Meter &m, bool charging) { return m.w + m.nub + (charging ? boltWidth(m) + BOLT_GAP : 0); }
+
+void drawMeter(Canvas &canvas, const Meter &m, int left, int top, int level, bool charging) {
+  auto fill = [&](int x0, int y0, int x1, int y1) {
+    for (int y = std::max(y0, 0); y < std::min(y1, HEIGHT); y++) {
+      for (int x = std::max(x0, 0); x < std::min(x1, WIDTH); x++) canvas.px[y * WIDTH + x] = SOLID_INK;
+    }
+  };
+  if (charging) {
+    // Corners as fractions of the bolt's box.
+    constexpr float BOLT[][2] = {{0.64f, 0}, {0, 0.58f}, {0.43f, 0.58f}, {0.29f, 1}, {1, 0.38f}, {0.57f, 0.38f}};
+    fillShape(canvas, BOLT, left, top, boltWidth(m), m.h);
+    left += boltWidth(m) + BOLT_GAP;
+  }
+  int right = left + m.w, bottom = top + m.h, round = m.line / 2;  // the corners are left off, to round them
+  fill(left + round, top, right - round, top + m.line);
+  fill(left + round, bottom - m.line, right - round, bottom);
+  fill(left, top + round, left + m.line, bottom - round);
+  fill(right - m.line, top + round, right, bottom - round);
+  fill(right, top + m.h * 3 / 10, right + m.nub, bottom - m.h * 3 / 10);
+  int inset = m.line + m.gap, room = m.w - 2 * inset;
+  int filled = level <= 0 ? 0 : std::max(m.line, room * std::min(level, 100) / 100);
+  fill(left + inset, top + inset, left + inset + filled, bottom - inset);
+}
+
 // ---- panel -----------------------------------------------------------------
 
 // The Inky library's inks (black, white, yellow, red, blue, green) and the
@@ -760,6 +922,7 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
     tiles.emplace_back(sprite);
     counts.push_back(birds[i].count);
     Tile &t = tiles.back();
+    t.isNew = birds[i].isNew;
     for (int y = 0; y < t.sprite.maskH; y++) {
       for (int x = 0; x < t.sprite.maskW; x++) {
         int bit = y * t.sprite.maskW + x;
@@ -778,7 +941,10 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
   // Upstream display.py's mat_and_center: a 1:sqrt(2) opening centred on the
   // panel, a fixed-height title, a gap, and the collage in what is left.
   float boxH = HEIGHT * options.opening, boxW = boxH / 1.41421f;
-  ImageRecord title(blob(pack, options.eyebrow ? 0 : 3));
+  char yearTitle[40] = "~year";
+  if (!options.eyebrow) strcpy(yearTitle, "~year-headline");
+  const uint8_t *forYear = options.year ? find(pack, yearTitle) : nullptr;  // an older pack has none
+  ImageRecord title(forYear ? forYear : blob(pack, options.eyebrow ? 0 : 3));
   float titleH = options.title ? boxH * (options.eyebrow ? TITLE_HEIGHT : HEADLINE_HEIGHT) : 0;
   float titleW = options.title ? titleH * title.w / title.h : 0;
   if (titleW > boxW) {
@@ -788,8 +954,9 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
   float gap = options.title ? roundf(boxH * TITLE_GAP) : 0;
   // The footer sits on the opening's bottom edge; everything else centres in what is left.
   const uint8_t *font = blob(pack, 4);
-  bool footer = options.footer && *options.footer;
+  bool footer = options.footer && *options.footer, large = options.battery >= 0 && options.charging;
   float footerH = footer ? get<uint16_t>(font + 6) + FOOTER_GAP : 0;
+  if (large) footerH += LARGE_METER.h + LARGE_METER_GAP;
   float roomW = boxW * options.collageWidth, roomH = boxH - titleH - gap - footerH;
 
   Box bounds{0, 0, 1, 1};
@@ -828,6 +995,11 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
     ok &= drawLabel(canvas, LabelRecord(t.label), x, y, (t.labelBox.x1 - t.labelBox.x0) * scale,
                     (t.labelBox.y1 - t.labelBox.y0) * scale, head.ink);
   }
+  for (Tile &t : tiles) {
+    if (!t.placed || !t.isNew) continue;
+    auto [x, y] = place(t.x + t.star.x0 + STAR_MARGIN, t.y + t.star.y0 + STAR_MARGIN);
+    drawStar(canvas, x, y, STAR * scale);
+  }
   if (options.outline) {
     // A check on the alignment: with the readings right, this line shows as
     // an even border just inside all four edges of the mat.
@@ -841,10 +1013,15 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
       }
     }
   }
-  if (footer) {
-    int footerTop = int((HEIGHT + boxH) / 2 + options.shiftDown - footerH + FOOTER_GAP);
-    ok &= drawText(canvas, font, options.footer, middle, footerTop, head.ink);
+  int footerTop = int((HEIGHT + boxH) / 2 + options.shiftDown - footerH + FOOTER_GAP);
+  if (large) {
+    drawMeter(canvas, LARGE_METER, lroundf(middle - meterWidth(LARGE_METER, true) / 2.0f), footerTop, options.battery, true);
+    footerTop += LARGE_METER.h + LARGE_METER_GAP;
+  } else if (options.battery >= 0) {
+    drawMeter(canvas, CORNER_METER, options.window[1] - CORNER_INSET - meterWidth(CORNER_METER, false),
+              options.window[3] - CORNER_INSET - CORNER_METER.h, options.battery, false);
   }
+  if (footer) ok &= drawText(canvas, font, options.footer, middle, footerTop, head.ink);
   if (ok) dither(canvas, options.saturation, frame);
   free(canvas.px);
   return ok ? drawn : -1;

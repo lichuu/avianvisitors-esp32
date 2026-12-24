@@ -17,6 +17,10 @@ struct Settings {
   int matLeft = 0, matRight = 0, matTop = 0, matBottom = 0;
   bool matCheck = false;  // the next picture outlines that window, once, so the owner can see it is right
   String art;  // the illustration set to draw with (a key from art_sets.h); empty for the built-in art
+  // The set to draw with over the holidays instead: Santa hats by default, if
+  // the frame has the built-in art. Empty for no change.
+  static constexpr char AUTOMATIC[] = "auto", SANTA_HATS[] = "holiday-woodblock";
+  String holidayArt = AUTOMATIC;
   String timezone = "auto";                    // "auto", or a POSIX TZ the owner chose
   int quietStart = 0, quietEnd = 0;            // local hours; equal = no quiet hours
   int pollMinutes = 30;
@@ -27,6 +31,8 @@ struct Settings {
   int redrawGapHours = 3;   // WITH_A_GAP: at least this long between redraws
   int redrawHour = 7;       // ONCE_A_DAY: the local hour
   bool upsideDown = false;
+  int batteryMah = 8000;    // the battery's size, for saying how long charging will take
+  String reportUrl;         // where to send health reports (report.h); empty for nowhere
   bool verified = false;  // these Wi-Fi details have connected at least once
 
   bool aligned() const { return matRight > matLeft; }
@@ -61,6 +67,7 @@ struct Settings {
     matBottom = p.getInt("matBottom", 0);
     matCheck = p.getBool("matCheck", false);
     art = p.getString("art", "");
+    holidayArt = p.getString("holidayArt", holidayArt);
     timezone = p.getString("timezone", timezone);
     quietStart = p.getInt("quietStart", 0);
     quietEnd = p.getInt("quietEnd", 0);
@@ -69,6 +76,8 @@ struct Settings {
     redrawGapHours = p.getInt("redrawGap", redrawGapHours);
     redrawHour = p.getInt("redrawHour", redrawHour);
     upsideDown = p.getBool("upsideDown", false);
+    batteryMah = p.getInt("batteryMah", batteryMah);
+    reportUrl = p.getString("reportUrl", reportUrl);
     verified = p.getBool("verified", false);
   }
 
@@ -90,6 +99,7 @@ struct Settings {
     p.putInt("matBottom", matBottom);
     p.putBool("matCheck", matCheck);
     p.putString("art", art);
+    p.putString("holidayArt", holidayArt);
     p.putString("timezone", timezone);
     p.putInt("quietStart", quietStart);
     p.putInt("quietEnd", quietEnd);
@@ -98,6 +108,8 @@ struct Settings {
     p.putInt("redrawGap", redrawGapHours);
     p.putInt("redrawHour", redrawHour);
     p.putBool("upsideDown", upsideDown);
+    p.putInt("batteryMah", batteryMah);
+    p.putString("reportUrl", reportUrl);
     p.putBool("verified", verified);
   }
 };

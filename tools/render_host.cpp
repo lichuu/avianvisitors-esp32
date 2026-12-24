@@ -1,6 +1,7 @@
 // Runs the board's collage renderer on a PC.
 //   g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/collage/collage.cpp -o render_host
-//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--window=l,r,t,b] [--rulers] [--outline] [--setup] "Cyanocitta cristata=40" "Poecile atricapillus=25" ...
+//   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--window=l,r,t,b] [--rulers] [--outline] [--setup] [--year] "Cyanocitta cristata=40" "Poecile atricapillus=25*" ...
+// A * after a count marks a new bird, which gets a star.
 // frame.bin is what the panel would be sent; server/panel.py's unpack() turns it into a PNG.
 #include <cstdio>
 #include <cstdlib>
@@ -39,6 +40,9 @@ int main(int argc, char **argv) {
     }
     else if (!strncmp(argv[i], "--seed=", 7)) options.seed = atoi(argv[i] + 7);
     else if (!strncmp(argv[i], "--footer=", 9)) options.footer = argv[i] + 9;
+    else if (!strncmp(argv[i], "--battery=", 10)) options.battery = atoi(argv[i] + 10);
+    else if (!strcmp(argv[i], "--charging")) options.charging = true;
+    else if (!strcmp(argv[i], "--year")) options.year = true;
     else names.push_back(argv[i]);
   }
   for (std::string &n : names) {
@@ -46,7 +50,7 @@ int main(int argc, char **argv) {
     uint32_t count = eq == std::string::npos ? 1 : atoi(n.c_str() + eq + 1);
     if (eq != std::string::npos) n[eq] = 0;
     if (!collage::drawable(pack.data(), n.c_str())) fprintf(stderr, "no artwork: %s\n", n.c_str());
-    birds.push_back({n.c_str(), count});
+    birds.push_back({n.c_str(), count, eq != std::string::npos && n.back() == '*'});
   }
   std::vector<uint8_t> frame(collage::FRAME_BYTES);
   int drawn = 0;

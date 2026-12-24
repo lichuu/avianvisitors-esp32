@@ -30,7 +30,7 @@ and Chromium), then flash the firmware and the pack:
 ```bash
 docker build -t avian-birdframe server
 docker run --rm --shm-size 1g -v "$PWD/tools:/tools:ro" -v "$PWD/firmware:/out" \
-    avian-birdframe python /tools/build_pack.py /out/assets.bin
+    avian-birdframe python /tools/build_pack.py /out/assets.bin --more /tools/more_birds.txt
 
 cd firmware
 uvx platformio run -e standalone -t upload
@@ -42,8 +42,11 @@ pack. It needs the 16 MB flash of the XIAO ESP32-S3 Plus.
 
 ### Illustration bundles
 
-The built-in art is upstream's 333 birds of western North America. `--bundle`
-draws a set from [avianvisitors.com/bundles](https://avianvisitors.com/bundles)
+The built-in art is upstream's 333 birds of western North America, and `--more`
+adds the 64 birds in `tools/more_birds.txt`: the ones heard most across the rest
+of the United States, from upstream's set for the whole country, which is too
+large to carry whole. Together they cover 99.6% of what BirdWeather's stations
+there hear. `--bundle` draws a set from [avianvisitors.com/bundles](https://avianvisitors.com/bundles)
 (copy its ID from the page):
 
 ```bash
@@ -57,9 +60,9 @@ built-in art, because most sets are a region's additions and hold none of the
 built-in birds. Repeat `--bundle` for several regions of one style, and
 `--bundle-cache DIR` keeps the downloads between builds.
 
-The frame has 11.4 MB of flash for art and the built-in birds use 9.3 MB, so
+The frame has 11.4 MB of flash for art and the built-in pack uses 10.9 MB, so
 the builder refuses a pack that will not fit. The small regional sets (20 to
-54 birds) fit beside the built-in birds; the large ones need `--no-flight`.
+54 birds) fit beside upstream's 333; the large ones need `--no-flight`.
 
 Bundles carry their own licences (CC BY-NC-SA 4.0 for every set today): the
 builder prints the credit line to pass on with the frame.
@@ -72,6 +75,11 @@ updates. A small set joins the built-in birds (in the Holiday style, that
 style's own base set); a set of a hundred birds or more is a region of its own
 and its pack holds those birds alone, without flight poses where that is what
 it takes to fit. A set that will not fit is left off the list.
+
+From December 18 to 31 a frame with the built-in art wears Santa hats: it
+fetches upstream's Holiday Woodblock set by itself, and the usual art again on
+New Year's Day. The 64 extra birds are in that pack too, without hats. "Holiday
+artwork" on the setup page picks another holiday set or turns this off.
 
 A frame that has made no choice takes the feed's built-in pack. To change what
 that is, set the repository variable `PACK_BUNDLES` to bundle IDs and the
@@ -90,6 +98,14 @@ back. The time zone for quiet hours and that date is worked out from the
 postal code's state in the US and from the connection's location elsewhere;
 More options on the setup page overrides it.
 
+A bird never heard there before gets a small star by its name for a week, and a
+place on the picture even if it called only a few times (three calls, since one
+or two are often a mistake). The frame starts its list of known birds from
+BirdWeather's records for the station or the area.
+
+On New Year's Day the picture looks back: the twelve birds heard most in the
+year, under the headline "A Year in Birds", with the year's totals below.
+
 By default the picture is laid out as upstream's is, inside the A5 window of
 the mat in an A4 frame; "The frame has its mat in" under More options turns
 that off and draws to the panel's edges.
@@ -104,9 +120,10 @@ has a thin line round it, which should sit evenly just inside the mat; the
 next redraw drops it. Set "The picture is upside
 down" first: the rulers are drawn the way up the picture will be.
 
-The pack holds all 666 of upstream's illustrations at 320 px, their packing
-silhouettes, and every name label as upstream's frontend draws it, captured at
-three sizes. `tools/render_host.cpp` runs the board's renderer on a PC:
+The pack holds upstream's illustrations at 320 px, their packing silhouettes,
+and every name label as upstream's frontend draws it, captured at three sizes.
+Where a tight curve runs a name's letters together, the builder captures it
+again at a slightly different size. `tools/render_host.cpp` runs the board's renderer on a PC:
 
 ```bash
 g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/collage/collage.cpp -o render_host
@@ -130,6 +147,10 @@ signing key in `~/.config/avian-frame/` and writes `update_config.h`; the
 workflow needs the same key as the `UPDATE_SIGNING_KEY` secret. Back the key
 up: without it, frames in the field can only be updated over USB. Delete
 `update_config.h` for a frame that never checks.
+
+A new version is on trial until it has been online, been able to reach the feed
+again, and slept and woken three times, a few minutes in all. If it crashes or
+hangs before that, the board goes back to the version it had.
 
 There is room for one asset pack, so an artwork update replaces it in place; a
 frame interrupted mid-download keeps its picture and fetches the pack again at
@@ -156,17 +177,31 @@ uv run --with pyserial --with pillow tools/bench.py "panel on" probe        # wi
 probe, setting the clock to try the redraw schedule, and a real deep sleep.
 Never put the bench build on a frame that is going on a wall.
 
-To follow a frame without a cable, build it with a report address. After each
-wake (and after an update) it posts what it did, its battery, signal and
-firmware to the render host, which lists the reports on its settings port at
-`/debug`:
-
-```bash
-AVIAN_BENCH_FLAGS='-D REPORT_URL=\"https://your-host/report\"' uvx platformio run -e bench -t upload
-```
+To follow a frame without a cable, give it a report address: "Send battery
+reports to" under More options, like `https://your-host/report`. After a wake
+that goes online (and after an update) it posts what it did, its battery,
+signal and firmware to the render host, which lists the reports on its settings
+port at `/debug`.
 
 Reports carry no network name, password, station or location, and the server
-keeps only the fields it knows. Without `REPORT_URL` a frame never sends one.
+keeps only the fields it knows. Without an address a frame never sends one.
+
+### Charging
+
+The picture carries a tiny battery in its bottom right corner. On a charger it
+becomes a large one, with the level and about how many hours are left; it is
+redrawn when the cable goes in, every ten points, when the battery is full and
+when the cable comes out.
+
+The EE02 board connects neither USB power nor the charger's status to the
+ESP32, so a cable cannot wake the frame. It reads the battery's voltage once a
+minute instead, with the radio off, and looks for the step that charging makes
+(`firmware/lib/charge`, tested by `tools/charge_test.cpp`). The bench command
+`watch 120` prints the voltage every second, to see that step on a real battery.
+
+The board charges at about 300 mA, and its charger stops after about eight
+hours whether or not the battery is full. A large battery takes several goes:
+the picture says when to unplug the cable and plug it in again.
 
 ### How often it redraws
 

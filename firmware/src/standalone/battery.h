@@ -16,8 +16,9 @@ inline int &pretend() {
 }
 
 // The EE02 board halves the battery voltage onto GPIO 1; GPIO 6 is its
-// measuring switch. Returns millivolts, or 0 with no battery connected.
-inline int millivolts() {
+// measuring switch. Returns millivolts, or 0 with no battery connected. More
+// `samples` make a steadier reading, at 2 ms each.
+inline int millivolts(int samples = 16) {
   if (pretend() >= 0) return pretend();
   const int ADC = 1, ENABLE = 6;
   pinMode(ENABLE, OUTPUT);
@@ -25,12 +26,12 @@ inline int millivolts() {
   analogSetPinAttenuation(ADC, ADC_11db);
   delay(20);
   uint32_t sum = 0;
-  for (int i = 0; i < 16; i++) {
+  for (int i = 0; i < samples; i++) {
     sum += analogReadMilliVolts(ADC);
     delay(2);
   }
   digitalWrite(ENABLE, LOW);
-  int mv = int(sum / 8);  // the average, doubled
+  int mv = int(sum * 2 / samples);  // the average, doubled
   return mv < 2000 ? 0 : mv;
 }
 

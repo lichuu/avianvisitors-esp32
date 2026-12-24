@@ -17,12 +17,12 @@ class ReportsTest(unittest.TestCase):
         return self.store.add(json.dumps(body).encode(), now=now)
 
     def test_keeps_only_known_fields(self):
-        self.post(battery_mv=3935, battery_pct=71, usb=False, outcome="no change; skip",
+        self.post(battery_mv=3935, battery_pct=71, usb=False, charging=True, outcome="no change; skip",
                   ssid="home", password="hunter2", station=12345, lat=42.1, zip="00000")
         frame = self.store.listing()["frames"][0]
         report = frame["reports"][0]
         self.assertEqual(frame["device"], "7c0c5f50ec0c")
-        self.assertEqual(report, {"event": "wake", "battery_mv": 3935, "battery_pct": 71, "usb": False,
+        self.assertEqual(report, {"event": "wake", "battery_mv": 3935, "battery_pct": 71, "usb": False, "charging": True,
                                   "outcome": "no change; skip", "at": 1000})
 
     def test_wrong_types_are_dropped_and_text_is_cut(self):

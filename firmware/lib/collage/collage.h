@@ -21,21 +21,28 @@ constexpr size_t FRAME_BYTES = WIDTH * HEIGHT / 2;
 struct Bird {
   const char *sci;  // scientific name, as BirdWeather reports it
   uint32_t count;
+  bool isNew = false;  // gets a small star by its name
 };
 
 struct Options {
   bool names = true;         // draw each bird's name
   bool title = true;
   bool eyebrow = true;       // the small "Avian Visitors" line above the headline
+  bool year = false;         // the New Year's Day headline, if the pack has it
   uint32_t seed = 1;         // picks which birds show their flight pose
   const char *footer = nullptr;  // one small line under the collage (ASCII), or none
+  // 0 to 100 draws a battery that full, -1 none. It is tiny and in the
+  // window's bottom right corner, out of the way; while charging it is large,
+  // with a bolt, and stands above the footer line.
+  int battery = -1;
+  bool charging = false;
   float saturation = 0.6f;   // ink saturation, as upstream's `saturation`
   float opening = 0.95f;     // content height as a fraction of the panel
   float collageWidth = 0.9f; // collage width as a fraction of the opening
   float shiftDown = 0;       // moves the opening and everything in it down, in pixels
   float shiftRight = 0;      // and to the right
   bool outline = false;      // draw a thin line just inside the measured mat window
-  int window[4] = {0, 0, 0, 0};  // that window: left, right, top, bottom, in pixels
+  int window[4] = {0, WIDTH, 0, HEIGHT};  // that window: left, right, top, bottom, in pixels
 
   // Upstream's layout for its frame: an A4 frame whose mat has an A5 window.
   // Everything is drawn inside that window. The printed sheet centres the
@@ -44,8 +51,9 @@ struct Options {
   // 4.15 mm, 25 pixels, below the picture's.
   void behindA5Mat() {
     opening = 0.7071f;
-    collageWidth = 0.66f;
+    collageWidth = 0.80f;  // upstream's is 0.66; the names are easier to read at this size
     shiftDown = 25;
+    window[0] = 162, window[1] = 1038, window[2] = 204, window[3] = 1446;
   }
 
   // The same layout in a mat window that was measured on alignScreen()'s

@@ -11,8 +11,11 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <charge.h>
 #include <collage.h>
+#include <esp_ota_ops.h>
 #include <esp_partition.h>
+#include <esp_timer.h>
 #include <driver/rtc_io.h>
 #include <esp_sntp.h>
 
@@ -29,6 +32,10 @@
 // Inflating a label and decoding a JPEG both want more stack than the default 8 KB.
 SET_LOOP_TASK_STACK_SIZE(32 * 1024);
 
+// The core would otherwise approve every update the moment it starts. This
+// one has to earn it: see `trial` below.
+extern "C" bool verifyRollbackLater() { return true; }
+
 namespace {
 
 constexpr uint32_t WIFI_TIMEOUT_MS = 20000;
@@ -44,7 +51,48 @@ constexpr time_t CLOCK_IS_SET = 1600000000;  // any time after 2020 came from th
 constexpr char SETUP_SIGNATURE[] = "setup";
 constexpr char ALIGN_SIGNATURE[] = "align";
 // Bump when the drawing changes, so every frame redraws once after an update.
-constexpr int DRAWING_REVISION = 1;
+constexpr int DRAWING_REVISION = 2;
+
+// These live in the clock's memory, which keeps them through deep sleep and
+// through the restart after an update. A power cut leaves it holding noise:
+// setup() clears them unless KEPT is there to vouch for them. Change KEPT when
+// these change, or an update would take the old version's for its own.
+constexpr uint32_t KEPT = 0x62697264;
+RTC_NOINIT_ATTR uint32_t kept;
+RTC_NOINIT_ATTR charge::Watch watch;
+RTC_NOINIT_ATTR int64_t dueAt;     // when the next look for birds is due
+RTC_NOINIT_ATTR bool timerRanOut;  // charging stopped short of full, maybe by the charger's own timer
+RTC_NOINIT_ATTR int drawnLevel;    // the battery's level on the picture now
+constexpr int LEVEL_STEP = 10;     // on a charger, redraw when it has risen this much
+constexpr int64_t PAUSED_NOTE_SECONDS = 12 * 3600;  // how long to go on saying that it stopped
+
+// A frame lives in someone else's house, so an update that does not work has
+// to undo itself. Until a new version has been online, been able to fetch the
+// next update, and slept and woken a few times, it is on trial: a crash or a
+// hang restarts the board, and the bootloader then brings the old version
+// back. (Waking from deep sleep does not count as a restart.)
+constexpr int TRIAL_NAPS = 3;
+constexpr uint64_t TRIAL_HANG_US = 10 * 60 * 1000000ULL;  // longer than any one wake takes
+RTC_NOINIT_ATTR bool trial, trialOnline;
+RTC_NOINIT_ATTR int trialNaps;
+esp_timer_handle_t trialTimer = nullptr;
+
+void beginTrial() {
+  esp_ota_img_states_t state;
+  trial = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY;
+  trialOnline = false;
+  trialNaps = 0;
+}
+
+// The setup page may be open for longer than a wake ever takes.
+void restartIfHung(bool on) {
+  if (!on && trialTimer) esp_timer_stop(trialTimer);
+  if (!on || !trial) return;
+  esp_timer_create_args_t what = {};
+  what.callback = [](void *) { esp_restart(); };
+  what.name = "trial";
+  if (esp_timer_create(&what, &trialTimer) == ESP_OK) esp_timer_start_once(trialTimer, TRIAL_HANG_US);
+}
 
 Settings settings;
 const uint8_t *pack = nullptr;
@@ -68,8 +116,40 @@ constexpr bool BENCH_BUILD = false;
 
 uint32_t sleepSeconds();
 
+// Sleeps until the next battery reading, or the next look for birds if that
+// comes first. The button wakes the frame too.
+[[noreturn]] void nap() {
+  int64_t left = std::clamp<int64_t>(dueAt - time(nullptr), 1, charge::EVERY_SECONDS);
+  // The button's pull-up has to stay on while asleep.
+  rtc_gpio_pullup_en(BUTTON);
+  rtc_gpio_pulldown_dis(BUTTON);
+  esp_sleep_enable_ext0_wakeup(BUTTON, 0);
+  esp_sleep_enable_timer_wakeup(uint64_t(left) * 1000000ULL);
+  esp_deep_sleep_start();
+}
+
+// Reads the battery and says whether a cable has gone in or come out.
+charge::Event readBattery() {
+  int mv = battery::millivolts();
+  int64_t now = time(nullptr), since = watch.since;
+  if (watch.suspicious(mv, now)) mv = battery::millivolts(128);
+  charge::Event event = watch.take(mv, now);
+  if (event == charge::STARTED) timerRanOut = false;
+  if (event == charge::STOPPED) {
+    timerRanOut = charge::timedOut(now - since) && battery::percent(mv) < 95;
+  }
+  return event;
+}
+
+int batteryLevel() {
+  if (watch.charging && watch.full) return 100;
+  int mv = battery::millivolts();
+  return mv ? std::min(battery::percent(watch.cell(mv)), watch.charging ? 99 : 100) : -1;
+}
+
 void reallySleep() {
   uint32_t seconds = sleepSeconds();
+  dueAt = time(nullptr) + seconds;
 #ifdef BENCH
   benchSleptAt = time(nullptr);
 #endif
@@ -78,12 +158,7 @@ void reallySleep() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
   el133uf1::powerDown();
-  // The button wakes the frame too. Its pull-up has to stay on while asleep.
-  rtc_gpio_pullup_en(BUTTON);
-  rtc_gpio_pulldown_dis(BUTTON);
-  esp_sleep_enable_ext0_wakeup(BUTTON, 0);
-  esp_sleep_enable_timer_wakeup(uint64_t(seconds) * 1000000ULL);
-  esp_deep_sleep_start();
+  nap();
 }
 
 void deepSleep() {
@@ -141,6 +216,31 @@ void rotate180(uint8_t *pixels, size_t len) {
 }
 
 bool clockSet() { return time(nullptr) > CLOCK_IS_SET; }
+
+// The artwork to draw with today. There is room for one set, so the frame
+// downloads the holiday one at its first look in the last two weeks of
+// December, and the usual one again on New Year's Day.
+constexpr int HOLIDAYS_FROM = 18;
+const char *artNow() {
+  time_t now = time(nullptr);
+  tm today = *localtime(&now);
+  if (clockSet() && today.tm_mon == 11 && today.tm_mday >= HOLIDAYS_FROM) {
+    if (settings.holidayArt != Settings::AUTOMATIC) {
+      if (settings.holidayArt.length()) return settings.holidayArt.c_str();
+    } else if (!settings.art.length()) {
+      return Settings::SANTA_HATS;
+    }
+  }
+  return settings.art.c_str();
+}
+
+// On New Year's Day the picture looks back on the year before: which year that
+// is, or 0 on any other day.
+int yearToLookBackOn() {
+  time_t now = time(nullptr);
+  tm today = *localtime(&now);
+  return clockSet() && today.tm_mon == 0 && today.tm_mday == 1 ? today.tm_year + 1900 - 1 : 0;
+}
 
 // ---- when the picture may change ---------------------------------------------
 // The owner picks how often the frame may redraw (Settings::Redraw). The two
@@ -234,6 +334,7 @@ bool showRulers() {
 }
 
 void setupMode() {
+  restartIfHung(false);
   Preferences state;
   state.begin("state");
   bool showing = state.getString("sig", "") == SETUP_SIGNATURE;
@@ -256,19 +357,25 @@ bool lowBattery() {
     Preferences state;
     state.begin("state", true);
     bool showing = state.getBool("lowShown", false);
-    decided = mv && battery::percent(mv) < (showing ? battery::RECOVERED_PERCENT : battery::LOW_PERCENT);
+    decided = mv && !watch.charging && battery::percent(mv) < (showing ? battery::RECOVERED_PERCENT : battery::LOW_PERCENT);
   }
   return decided;
 }
 
+// What to draw: the birds, and on New Year's Day a line with the year's totals.
+struct Picture {
+  std::vector<Sighting> birds;
+  String year;
+};
+
 // Upstream's signature: the species set plus a coarse bracket of each count,
 // so the panel redraws when the picture would differ, not on every new call.
-String signatureOf(const std::vector<Sighting> &birds) {
+String signatureOf(const Picture &picture) {
   std::vector<String> parts;
-  for (const Sighting &b : birds) {
+  for (const Sighting &b : picture.birds) {
     int bracket = 0;
     for (uint32_t edge : {1u, 2u, 5u, 15u, 40u, 100u, 300u, 1000u}) bracket += b.count > edge;
-    parts.push_back(b.sci + ":" + bracket);
+    parts.push_back(b.sci + ":" + bracket + (b.isNew ? "*" : ""));
   }
   std::sort(parts.begin(), parts.end());
   uint64_t hash = 0xCBF29CE484222325ULL;  // FNV-1a
@@ -277,12 +384,13 @@ String signatureOf(const std::vector<Sighting> &birds) {
     hash = (hash ^ 0xFF) * 0x100000001B3ULL;
   };
   mix(String(DRAWING_REVISION) + (settings.names ? "n" : "-") + (settings.eyebrow ? "e" : "-") +
-      (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-") + (settings.matCheck ? "c" : "-") +
+      (settings.upsideDown ? "u" : "-") + (settings.mat ? "m" : "-") + (lowBattery() ? "b" : "-") + (watch.charging ? "p" : "-") + (settings.matCheck ? "c" : "-") +
       (settings.aligned() ? String(settings.matLeft) + "," + settings.matRight + "," + settings.matTop + "," + settings.matBottom : String()));
   // The artwork too: a new pack redraws the same birds in it.
   char art[33];
   for (int i = 0; i < 16; i++) snprintf(art + i * 2, 3, "%02x", collage::packId(pack)[i]);
   mix(art);
+  if (picture.year.length()) mix(picture.year);
   for (const String &part : parts) mix(part);
   char hex[17];
   snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(hash));
@@ -296,11 +404,11 @@ bool quietNow() {
   return s < e ? (hour >= s && hour < e) : (hour >= s || hour < e);
 }
 
-// The picture as one line per bird ("Genus species=count"), so the same
-// picture can be drawn again later with a different footer.
+// The birds one to a line ("Genus species=count", and a * if it is new), so
+// the same picture can be drawn again later with a different footer.
 String listOf(const std::vector<Sighting> &birds) {
   String text;
-  for (const Sighting &b : birds) text += b.sci + "=" + b.count + "\n";
+  for (const Sighting &b : birds) text += b.sci + "=" + b.count + (b.isNew ? "*\n" : "\n");
   return text;
 }
 
@@ -309,19 +417,52 @@ std::vector<Sighting> birdsFrom(const String &text) {
   for (int at = 0; at < int(text.length());) {
     int end = text.indexOf('\n', at), eq = text.indexOf('=', at);
     if (end < 0) end = text.length();
-    if (eq > at && eq < end) birds.push_back({text.substring(at, eq), uint32_t(text.substring(eq + 1, end).toInt())});
+    if (eq > at && eq < end) {
+      birds.push_back({text.substring(at, eq), uint32_t(text.substring(eq + 1, end).toInt()), text[end - 1] == '*'});
+    }
     at = end + 1;
   }
   return birds;
 }
 
+// The picture last drawn.
+Picture lastPicture(Preferences &state) {
+  return {birdsFrom(state.getString("birds", "")), state.getString("year", "")};
+}
+
+// The battery's level, read before the radio pulls the voltage down.
+int levelAtWake = -1;
+
+// What to say under the picture: the charge on a charger, that the battery
+// wants something, or else the date or the year.
+String footerNow(const Picture &picture) {
+  if (watch.charging) {
+    if (watch.full) return "Fully charged. You can unplug it.";
+    int hours = std::max(1L, lroundf(charge::hoursLeft(levelAtWake, settings.batteryMah)));
+    return String(levelAtWake) + "%, full in about " + hours + (hours == 1 ? " hour" : " hours");
+  }
+  if (timerRanOut) return String("Paused at ") + levelAtWake + "%. Unplug the cable and plug it back in.";
+  if (lowBattery()) return "Battery low: plug the cable in underneath.";
+  if (picture.year.length()) return picture.year;
+  if (!clockSet()) return "";
+  char date[24];
+  time_t now = time(nullptr);
+  strftime(date, sizeof date, "as of %b %e", localtime(&now));
+  String footer = date;
+  footer.replace("  ", " ");  // %e pads single-digit days
+  int stars = std::count_if(picture.birds.begin(), picture.birds.end(), [](const Sighting &b) { return b.isNew; });
+  if (stars && settings.names) footer += stars == 1 ? ". The star marks a new bird." : ". Stars mark new birds.";
+  return footer;
+}
+
 // Composes and pushes a collage with `footer` under it.
-bool draw(const std::vector<Sighting> &birds, uint32_t seed, const String &footer, const String &signature) {
+bool draw(const Picture &picture, uint32_t seed, const String &footer, const String &signature) {
   WiFi.disconnect(true);  // the radio is not needed from here, and rendering wants the memory
   WiFi.mode(WIFI_OFF);
   std::vector<collage::Bird> list;
-  for (const Sighting &b : birds) list.push_back({b.sci.c_str(), b.count});
+  for (const Sighting &b : picture.birds) list.push_back({b.sci.c_str(), b.count, b.isNew});
   collage::Options options;
+  options.year = picture.year.length();
   options.names = settings.names;
   options.eyebrow = settings.eyebrow;
   if (settings.mat && settings.aligned()) {
@@ -332,6 +473,8 @@ bool draw(const std::vector<Sighting> &birds, uint32_t seed, const String &foote
   }
   options.seed = seed;
   options.footer = footer.c_str();
+  options.battery = drawnLevel = levelAtWake;
+  options.charging = watch.charging;
   uint8_t *frame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));
   uint32_t began = millis();
   if (!frame || collage::render(pack, list.data(), list.size(), options, frame) < 0) {
@@ -364,8 +507,8 @@ void noteFailure(bool wifi) {
   if (!since && clockSet()) state.putLong64("failSince", since = now);
   // Without a clock (never online since power-up), count wakes instead.
   int64_t failing = since ? now - since : int64_t(failures) * settings.pollMinutes * 60;
-  String last = state.getString("birds", "");
-  if (failing < SILENT_FAILURE_SECONDS || state.getBool("noted", false) || !last.length() || quietNow()) return;
+  Picture last = lastPicture(state);
+  if (failing < SILENT_FAILURE_SECONDS || state.getBool("noted", false) || last.birds.empty() || quietNow()) return;
 
   String when;
   if (since) {
@@ -380,10 +523,22 @@ void noteFailure(bool wifi) {
   uint32_t seed = state.getUInt("seed", 1);
   state.end();
   Serial.println(footer);
-  if (draw(birdsFrom(last), seed, footer, signature)) {
+  if (draw(last, seed, footer, signature)) {
     state.begin("state");
     state.putBool("noted", true);
   }
+}
+
+// The same birds again with the battery as it is now, for when a cable goes in
+// or comes out and the network cannot be reached.
+void redrawBattery() {
+  Preferences state;
+  state.begin("state", true);
+  Picture last = lastPicture(state);
+  String signature = state.getString("sig", "");
+  uint32_t seed = state.getUInt("seed", 1);
+  state.end();
+  if (!last.birds.empty()) draw(last, seed, footerNow(last), signature);
 }
 
 // Joins the saved network and asks the network for the time.
@@ -419,16 +574,34 @@ void finish(const String &what) {
 }
 
 // `redraw` draws the picture even if the birds have not changed, so a press
-// of the button always shows that something happened.
-void run(bool redraw) {
+// of the button always shows that something happened. `cable` says a charger
+// was just connected, disconnected or finished, which the picture has to show
+// even if the network is down.
+void run(bool redraw, bool cable = false) {
   lowDecided = -1;
+  levelAtWake = batteryLevel();
+  report::charging(watch.charging);
+  redraw |= cable || (watch.charging && levelAtWake >= drawnLevel + LEVEL_STEP);
+  if (timerRanOut && time(nullptr) - watch.since > PAUSED_NOTE_SECONDS) {
+    timerRanOut = false;  // the cable is long out, or nobody is going to move it
+    redraw = true;
+  }
+  bool newArt = false;
   {
     // The battery note appearing or going is worth a redraw whatever the schedule says.
     Preferences state;
     state.begin("state", true);
     if (lowBattery() != state.getBool("lowShown", false)) redraw = true;
+    newArt = state.getBool("newArt", false);
   }
-  if (!redraw && !redrawAllowed()) {
+  // Other artwork does not wait for the gap between redraws, only for the
+  // hours an owner has set. It is a long download: not on a low battery, and
+  // not by a version that may yet be sent back.
+  bool mayUpdate = !trial && !lowBattery();
+  bool art = settings.redrawMode == Settings::WITH_A_GAP && (newArt || (mayUpdate && artworkDue(artNow())));
+  // A version on trial does not wait either: the sooner it is proven the better.
+  bool unproven = trial && !trialOnline;
+  if (!redraw && !art && !unproven && !redrawAllowed()) {
     finish("not time to redraw yet; skip");
     return;
   }
@@ -437,6 +610,7 @@ void run(bool redraw) {
     finish("wifi: could not connect");
     // Details that have never worked are most likely a mistyped password.
     if (!settings.verified && !BENCH_BUILD) setupMode();
+    else if (cable) redrawBattery();
     else noteFailure(true);
     return;
   }
@@ -444,16 +618,20 @@ void run(bool redraw) {
     settings.verified = true;
     settings.save();
   }
-  if (clockSet()) checkForUpdate(pack, settings.art.c_str());  // restarts if it installs anything
+  // Someone who has just moved the cable is watching: updates can wait.
+  if (clockSet() && !cable && mayUpdate) checkForUpdate(pack, artNow());  // restarts if it installs anything
+  if (unproven) trialOnline = updatesReachable();
 
-  std::vector<Sighting> birds;
-  if (!fetchBirds(settings, pack, birds)) {
+  Picture picture;
+  int year = yearToLookBackOn();
+  if (!(year && fetchYear(settings, pack, year, picture.birds, picture.year)) && !fetchBirds(settings, pack, picture.birds)) {
     finish("bird lookup failed");
-    noteFailure(false);
+    if (cable) redrawBattery();
+    else noteFailure(false);
     return;
   }
   resolveTimezone(settings, postalState());
-  String signature = signatureOf(birds);
+  String signature = signatureOf(picture);
   Preferences state;
   state.begin("state");
   state.putLong64("failSince", 0);
@@ -470,25 +648,18 @@ void run(bool redraw) {
     finish("no change; skip");
     return;
   }
-  Serial.printf("refresh: %s, %u birds\n", changed ? "changed" : "heal", unsigned(birds.size()));
+  Serial.printf("refresh: %s, %u birds\n", changed ? "changed" : "heal", unsigned(picture.birds.size()));
   uint32_t seed = esp_random();
-  String footer;
-  if (clockSet()) {
-    char date[24];
-    time_t now = time(nullptr);
-    strftime(date, sizeof date, "as of %b %e", localtime(&now));
-    footer = date;
-    footer.replace("  ", " ");  // %e pads single-digit days
-  }
   bool low = lowBattery();
-  if (low) footer += footer.length() ? ". Battery low: plug the cable in underneath." : "Battery low: plug the cable in underneath.";
-  state.putString("birds", listOf(birds));
+  state.putString("birds", listOf(picture.birds));
+  state.putString("year", picture.year);
   state.putUInt("seed", seed);
   state.putBool("noted", false);
   state.end();
-  if (draw(birds, seed, footer, signature)) {
+  if (draw(picture, seed, footerNow(picture), signature)) {
     finish("panel updated");
     state.begin("state");
+    if (newArt) state.remove("newArt");
     state.putBool("lowShown", low);
   } else {
     finish(String("drawing failed; panel: ") + el133uf1::lastReport());
@@ -513,8 +684,27 @@ void sendReport(const char *event, bool goOnline) {
 }  // namespace
 
 void setup() {
+  if (kept != KEPT || esp_reset_reason() == ESP_RST_POWERON) {
+    watch = charge::Watch{};
+    dueAt = drawnLevel = 0;
+    timerRanOut = false;
+    kept = KEPT;
+  }
+  if (esp_reset_reason() != ESP_RST_DEEPSLEEP) beginTrial();
+  restartIfHung(true);
+  // Most wakes are only to read the battery, then go straight back to sleep.
+  bool timer = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+  charge::Event cable = readBattery();
+  if (timer && cable == charge::NOTHING && time(nullptr) < dueAt) {
+    if (!trial || !trialOnline || ++trialNaps < TRIAL_NAPS) nap();
+    // The trial is passed. Look at once for the artwork that goes with it.
+    esp_ota_mark_app_valid_cancel_rollback();
+    trial = false;
+    checkSoon();
+  }
   Serial.begin(115200);
   settings.load();
+  report::sendTo(settings.reportUrl);
   restoreTimezone();
   if (settings.timezone != "auto") {  // the owner's choice does not wait for a successful lookup
     setenv("TZ", settings.timezone.c_str(), 1);
@@ -540,7 +730,7 @@ void setup() {
     Serial.println("no asset pack in flash: run `platformio run -e standalone -t uploadassets`");
     // An interrupted artwork update leaves the frame here; fetch it again.
     bool networkTime;
-    if (settings.complete() && connect(networkTime)) checkForUpdate(nullptr, settings.art.c_str());
+    if (settings.complete() && connect(networkTime)) checkForUpdate(nullptr, artNow());
     deepSleep();
   }
   esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
@@ -550,8 +740,9 @@ void setup() {
   // a frame whose cover is off.
   bool held = buttonHeld();
   if (held || (powerUp && doubleReset()) || !settings.complete()) setupMode();
-  if (settings.complete()) run(pressed);
-  sendReport(newFirmware ? "new firmware" : "wake", BENCH_BUILD || newFirmware);
+  if (settings.complete()) run(pressed, cable != charge::NOTHING);
+  const char *events[] = {"wake", "charging started", "charging stopped", "battery full"};
+  sendReport(newFirmware ? "new firmware" : events[cable], BENCH_BUILD || newFirmware || cable != charge::NOTHING);
   deepSleep();
 }
 

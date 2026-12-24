@@ -16,6 +16,14 @@
 // "art"), or "" for the built-in art. Call with Wi-Fi up.
 void checkForUpdate(const uint8_t *pack, const char *art);
 
+// True if `art` is not the set last asked for, so it should be fetched without
+// waiting for the daily check: the owner chose another, or the holidays began.
+bool artworkDue(const char *art);
+
+// True if a signed manifest can be had: a new version that manages this much
+// can always be replaced by a newer one.
+bool updatesReachable();
+
 // Makes the next wake check for an update, whenever the last check was.
 void checkSoon();
 

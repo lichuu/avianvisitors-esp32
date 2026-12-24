@@ -73,6 +73,7 @@ bool benchSet(const String &key, const String &value) {
   else if (key == "mat") settings.mat = on;
   else if (key == "upsideDown") settings.upsideDown = on;
   else if (key == "art") { settings.art = value; checkSoon(); }
+  else if (key == "holidayArt") { settings.holidayArt = value; checkSoon(); }
   else if (key == "align") {  // left,right,top,bottom in ruler units; anything else clears it
     float at[4] = {0, 0, 0, 0};
     sscanf(value.c_str(), "%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3]);
@@ -84,6 +85,8 @@ bool benchSet(const String &key, const String &value) {
   else if (key == "pollMinutes") settings.pollMinutes = max(1L, value.toInt());
   else if (key == "redraw") settings.redrawMode = constrain(value.toInt(), 0, 3);
   else if (key == "redrawGap") settings.redrawGapHours = constrain(value.toInt(), 1, 24);
+  else if (key == "batteryMah") settings.batteryMah = constrain(value.toInt(), 500, 30000);
+  else if (key == "report") { settings.reportUrl = value; report::sendTo(value); }
   else if (key == "redrawHour") settings.redrawHour = constrain(value.toInt(), 0, 23);
   else return false;
   if (key == "ssid" || key == "password") settings.verified = false;
@@ -129,6 +132,7 @@ void benchNoteFirmware() {
 }
 
 [[noreturn]] void benchConsole() {
+  restartIfHung(false);
   Serial.setTimeout(50);
   Serial.println("\nbench console: type 'help'");
   String line;
@@ -153,9 +157,9 @@ void benchNoteFirmware() {
         error = "no asset pack in flash";
       } else if (command == "help") {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup | rulers");
-        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | update [forget] | report | page | portal | clear | erase | sleep | reboot");
-        Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown align (l,r,t,b) art (set id)");
-        Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour");
+        Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | watch <seconds> | update [forget] | report | page | portal | clear | erase | sleep | reboot");
+        Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown align (l,r,t,b) art holidayArt (set ids)");
+        Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour batteryMah report");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
       } else if (command == "status") {
         benchStatus();
@@ -170,9 +174,9 @@ void benchNoteFirmware() {
       } else if (command == "birds") {
         // Draw a given list without the network: "Cyanocitta cristata=251;Corvus brachyrhynchos=51"
         rest.replace(';', '\n');
-        std::vector<Sighting> birds = birdsFrom(rest);
-        if (birds.empty()) error = "give birds as Genus species=count;...";
-        else if (!draw(birds, 1, "bench", "bench")) error = "draw failed";
+        Picture picture = {birdsFrom(rest), ""};
+        if (picture.birds.empty()) error = "give birds as Genus species=count;... (a * after the count marks a new one)";
+        else if (!draw(picture, 1, "bench", "bench")) error = "draw failed";
       } else if (command == "setup") {
         uint8_t *frame = static_cast<uint8_t *>(ps_malloc(collage::FRAME_BYTES));
         if (!frame || !collage::setupScreen(pack, frame) || !show(frame, SETUP_SIGNATURE)) error = "setup screen failed";
@@ -223,6 +227,12 @@ void benchNoteFirmware() {
         int mv = battery::millivolts();
         if (mv) Serial.printf("  battery: %d mV, about %d%%%s\n", mv, battery::percent(mv), battery::pretend() >= 0 ? " (pretend)" : "");
         else Serial.println("  battery: none connected");
+      } else if (command == "watch") {
+        // watch <seconds>    read the battery every second, as the minute wakes would, to see what a cable does to it
+        for (int left = std::max(1L, rest.toInt()); left--; delay(700)) {
+          int quick = battery::millivolts(), steady = battery::millivolts(128);
+          Serial.printf("  %lu ms: %d mV, steady %d mV\n", millis(), quick, steady);
+        }
       } else if (command == "update") {
         // update          look for an update now, whatever the once-a-day limit says
         // update forget   only forget the last look, so the next real wake looks
@@ -234,13 +244,13 @@ void benchNoteFirmware() {
         if (rest == "forget") Serial.println("update: the next wake will look for one");
         else if (!connect(networkTime)) error = "could not join Wi-Fi";
         else {
-          checkForUpdate(pack, settings.art.c_str());   // restarts if it installs anything
+          checkForUpdate(pack, artNow());   // restarts if it installs anything
           Serial.println("update: nothing newer than what is running");
         }
       } else if (command == "report") {
-        // Send a health report now (bench builds with -D REPORT_URL).
+        // Send a health report now.
         bool networkTime = false;
-        if (!report::enabled()) error = "this build has no REPORT_URL";
+        if (!report::enabled()) error = "no address: set report <url>";
         else if (WiFi.status() != WL_CONNECTED && !connect(networkTime)) error = "could not join Wi-Fi";
         else if (!report::send("asked")) error = "the server did not take it";
       } else if (command == "clock") {
