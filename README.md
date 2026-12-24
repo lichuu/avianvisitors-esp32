@@ -114,19 +114,20 @@ BirdWeather's records for the station or the area.
 On New Year's Day the picture looks back: the twelve birds heard most in the
 year, under the headline "A Year in Birds", with the year's totals below.
 
-By default the picture is laid out as upstream's is, inside the A5 window of
-the mat in an A4 frame; "The frame has its mat in" under More options turns
-that off and draws to the panel's edges.
+By default the picture is laid out inside the window of the mat in an A4
+frame. A mat sold for A5 has a window a little smaller than that: the one this
+was measured on is 140.5 x 202.5 mm. "The frame has its mat in" under More
+options turns that off and draws to the panel's edges.
 
 If the picture sits off-centre in the mat's window, "Centre the picture in the
 mat" under More options lines it up. "Draw the rulers on the frame" puts a
 numbered ruler across the panel and another down it; read the number where
 each edge of the mat crosses a ruler (one unit is 10 px, 1.7 mm), type the
 four into the page and save. The collage is then centred in that window, and
-made smaller if the window is smaller than A5. The first picture after that
-has a thin line round it, which should sit evenly just inside the mat; the
-next redraw drops it. Set "The picture is upside
-down" first: the rulers are drawn the way up the picture will be.
+made smaller if the window is smaller than that one. The first picture after
+that has a thin line round it, which should sit evenly just inside the mat;
+the next redraw drops it. Set "The picture is upside down" first: the rulers
+are drawn the way up the picture will be.
 
 The pack holds upstream's illustrations at 320 px, their packing silhouettes,
 and every name label as upstream's frontend draws it, captured at three sizes.
@@ -354,8 +355,8 @@ lay them over the glass rim down. Their
 sizes come from the slack measured round the glass in one frame (`SLACK_DOWN`,
 `SLACK_ACROSS`): check yours. The
 picture area is not centred on the glass, so with the mat layout the firmware
-draws 25 px lower to centre the picture in the mat's window. That is where
-the window should be; the setup page's rulers measure where it is.
+centres the picture on the mat's window as measured in one finished frame
+(`behindMat` in `collage.h`). The setup page's rulers measure where yours is.
 
 The frame hangs from the keyhole in the lid, so the lid is screwed to the
 frame rather than glued: four #4 x 3/4" flat-head (or M3 x 20 countersunk)

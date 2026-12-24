@@ -54,8 +54,7 @@ FPC_TAIL = 30.5                      # the ribbon's connector end
 # upstream's Inky has a board the size of the recess): the sheet fills the
 # recess and has a rim round its edge, so the glass lies in a shallow pocket.
 # That leaves 6.9 mm under it for the ribbon's fold; the firmware moves the
-# picture down 25 px so it is centred in the mat's window (collage.h,
-# behindA5Mat).
+# picture so it is centred in the mat's window (collage.h, behindMat).
 PANEL_UP = 0.0
 RIM_T = 0.6                          # the rim's height: less than the glass, so the sheet still presses on the glass
 POCKET_GAP = 0.2                     # the pocket's clearance to the glass, each side

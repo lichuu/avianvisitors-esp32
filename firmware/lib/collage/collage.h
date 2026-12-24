@@ -44,24 +44,18 @@ struct Options {
   bool outline = false;      // draw a thin line just inside the measured mat window
   int window[4] = {0, WIDTH, 0, HEIGHT};  // that window: left, right, top, bottom, in pixels
 
-  // Upstream's layout for its frame: an A4 frame whose mat has an A5 window.
-  // Everything is drawn inside that window. The printed sheet centres the
-  // glass in the frame, but the picture area is not centred on the glass (a
-  // 3 mm border at the top, 11.3 mm at the ribbon), so the window's middle is
-  // 4.15 mm, 25 pixels, below the picture's.
-  void behindA5Mat() {
-    opening = 0.7071f;
-    collageWidth = 0.80f;  // upstream's is 0.66; the names are easier to read at this size
-    shiftDown = 25;
-    window[0] = 162, window[1] = 1038, window[2] = 204, window[3] = 1446;
-  }
-
-  // The same layout in a mat window that was measured on alignScreen()'s
-  // rulers: its edges in panel pixels. The picture is centred in the window,
-  // and shrinks with a window smaller than A5 (148 x 210 mm, 892 x 1265 px).
-  void behindMat(int left, int right, int top, int bottom) {
-    behindA5Mat();
-    opening *= std::clamp(std::min((right - left) / 892.0f, (bottom - top) / 1265.0f), 0.6f, 1.0f);
+  // The layout for an A4 frame with a mat in it, inside the mat's window, whose
+  // edges are given in panel pixels as read on alignScreen()'s rulers. The
+  // picture is centred in the window and shrinks with a smaller one.
+  //
+  // The window of a mat sold for A5 is smaller than A5, so that it covers the
+  // print's edges. The one these numbers come from, measured with the panel
+  // behind it, is 140.5 x 202.5 mm (832 x 1198 px). Its middle is 10 px left of
+  // the panel's and 11 px below it.
+  void behindMat(int left = 174, int right = 1006, int top = 212, int bottom = 1410) {
+    float fit = std::clamp(std::min((right - left) / 832.0f, (bottom - top) / 1198.0f), 0.6f, 1.05f);
+    opening = 0.675f * fit;  // leaves 10 mm clear at the top and bottom of that window
+    collageWidth = 0.838f;   // upstream's is 0.66; the names are easier to read at this size
     shiftRight = (left + right - WIDTH) / 2.0f;
     shiftDown = (top + bottom - HEIGHT) / 2.0f;
     window[0] = left, window[1] = right, window[2] = top, window[3] = bottom;

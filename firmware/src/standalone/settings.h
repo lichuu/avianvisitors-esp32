@@ -10,7 +10,7 @@ struct Settings {
   String zip, country = "us", station;
   bool names = true;
   bool eyebrow = true;  // the small "Avian Visitors" line above the headline
-  bool mat = true;      // the frame has its A5 mat in; false draws to the panel's edges
+  bool mat = true;      // the frame has its mat in; false draws to the panel's edges
   // Where the mat's window sits over the panel, in pixels, read off the
   // alignment rulers. All zero: not measured, so the window is taken to be
   // where the printed sheet puts it.

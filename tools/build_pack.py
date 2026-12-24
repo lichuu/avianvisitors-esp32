@@ -66,6 +66,9 @@ ART_BITS = 2    # alpha depth kept for artwork edges
 LABEL_BITS = 1  # and for lettering, which is captured at 3x and scaled down
 FOOTER_PX = 30  # size of the footer line's type, in panel pixels
 PARTITION = 0xAF0000  # the assets partition in firmware/partitions_standalone.csv
+# Where the setup screen's text may go, in panel pixels: the mat's window
+# (behindMat in collage.h), less 8 mm all round.
+SETUP_ROOM = (221, 259, 959, 1363)
 
 
 def install_bundles(ids, root, only=None):
@@ -208,6 +211,9 @@ def setup_screen() -> bytes:
     """Full-panel instructions shown while the frame waits to be set up:
     the panel's own pixels, zlib-compressed.
 
+    They keep to the part of the panel that shows through the mat, with room
+    to spare: a mat never sits quite where it should.
+
     The lettering is solid black ink on dithered paper. Blended into the
     paper and dithered with it, thin strokes and small type come out on the
     glass as a scatter of dots (the collage's lettering is solid for the same
@@ -221,18 +227,25 @@ def setup_screen() -> bytes:
                               "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf") if os.path.exists(p)), hand)
     bold = next((p for p in ("/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",) if os.path.exists(p)), serif)
 
+    left, top, right, bottom = SETUP_ROOM
+
     def line(text, y, font, size):
         f = ImageFont.truetype(font, size)
-        draw.text(((panel.WIDTH - draw.textlength(text, font=f)) / 2, y), text, font=f, fill=1)
+        draw.text(((left + right - draw.textlength(text, font=f)) / 2, y), text, font=f, fill=1)
 
-    line("Avian Visitors", 420, bold, 54)
-    line("Let's find your birds", 500, hand, 130)
-    line("1.  On a phone, join the Wi-Fi network", 760, serif, 46)
-    line("Avian Frame", 830, hand, 96)
-    line("2.  A setup page opens. If it doesn't, visit", 990, serif, 46)
-    line("http://192.168.4.1", 1060, hand, 96)
-    line("3.  Choose your Wi-Fi and enter your postal code", 1220, serif, 46)
-    line("To return here later, hold the button on the back for three seconds.", 1420, serif, 38)
+    line("Avian Visitors", 284, bold, 46)
+    line("Let's find your birds", 346, hand, 106)
+    line("1.  On a phone, join this Wi-Fi:", 538, serif, 42)
+    line("Avian Frame", 592, hand, 100)
+    line("2.  If no page opens, go to:", 766, serif, 42)
+    line("http://192.168.4.1", 820, hand, 100)
+    line("3.  Choose your Wi-Fi and enter", 994, serif, 42)
+    line("your postal code.", 1046, serif, 42)
+    line("To come back here later, hold the button", 1226, serif, 38)
+    line("on the back for three seconds.", 1272, serif, 38)
+    x0, y0, x1, y1 = ink.getbbox()
+    if x0 < left or y0 < top or x1 > right or y1 > bottom:
+        raise SystemExit(f"the setup screen's text, {ink.getbbox()}, would run under the mat: keep it within {SETUP_ROOM}")
 
     packed = panel.pack(paper, 0.6)
     codes = bytearray(panel.WIDTH * panel.HEIGHT)

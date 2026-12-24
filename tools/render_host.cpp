@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
   for (int i = 3; i < argc; i++) {
     if (!strcmp(argv[i], "--no-names")) options.names = false;
     else if (!strcmp(argv[i], "--no-eyebrow")) options.eyebrow = false;
-    else if (!strcmp(argv[i], "--mat")) options.behindA5Mat();
+    else if (!strcmp(argv[i], "--mat")) options.behindMat();
     else if (!strcmp(argv[i], "--setup")) setup = true;
     else if (!strcmp(argv[i], "--rulers")) rulers = true;
     else if (!strcmp(argv[i], "--outline")) options.outline = true;

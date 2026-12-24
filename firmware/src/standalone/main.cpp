@@ -533,7 +533,7 @@ bool draw(const Picture &picture, uint32_t seed, const String &footer, const Str
     options.behindMat(settings.matLeft, settings.matRight, settings.matTop, settings.matBottom);
     options.outline = settings.matCheck;
   } else if (settings.mat) {
-    options.behindA5Mat();
+    options.behindMat();
   }
   options.seed = seed;
   options.footer = footer.c_str();
