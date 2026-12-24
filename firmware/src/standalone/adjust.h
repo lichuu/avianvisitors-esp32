@@ -15,7 +15,8 @@
 #include "settings.h"
 
 // Makes every change in `wish`, or none of them and says why in `error`.
-// `atHome` also allows "reports", the address reports go to ("" for nowhere).
+// `atHome` also allows "reports" and "prometheus", the addresses reports and
+// the battery's level go to ("" for nowhere).
 bool adjust(Settings &settings, JsonObjectConst wish, bool atHome, String &error);
 
 // The same settings as they are now.

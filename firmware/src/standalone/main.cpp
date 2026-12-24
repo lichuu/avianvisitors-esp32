@@ -161,9 +161,11 @@ charge::Event readBattery() {
 }
 
 int batteryLevel() {
-  if (watch.charging && watch.full) return 100;
-  int mv = battery::millivolts();
-  return mv ? std::min(battery::percent(watch.cell(mv)), watch.charging ? 99 : 100) : -1;
+  int mv = battery::millivolts(), level = -1;
+  if (watch.charging && watch.full) level = 100;
+  else if (mv) level = std::min(battery::percent(watch.cell(mv)), watch.charging ? 99 : 100);
+  report::battery(mv, level, watch.charging);
+  return level;
 }
 
 // The battery's level, read before the radio pulls the voltage down.
@@ -369,7 +371,7 @@ void setupMode() {
     free(frame);
   }
   levelAtWake = batteryLevel();
-  runPortal(settings, {batteryLine(), [] { showRulers(); }, startAgain});
+  runPortal(settings, {batteryLine(), report::pushProblem(), [] { showRulers(); }, startAgain});
 }
 
 // True if the picture should carry the "battery low" line. A frame on a cable
@@ -661,7 +663,6 @@ void lookForUpdate(bool someoneWaits, const Installing &installing) {
 bool run(bool redraw, charge::Event cable = charge::NOTHING) {
   lowDecided = -1;
   levelAtWake = batteryLevel();
-  report::charging(watch.charging);
   bool asked = redraw || cable;  // someone is at the frame
   redraw |= cable || (watch.charging && levelAtWake >= drawnLevel + LEVEL_STEP);
   if (timerRanOut && time(nullptr) - watch.since > PAUSED_NOTE_SECONDS) {
@@ -802,7 +803,7 @@ bool attend() {
   restartIfHung(false);
   bool rulers = false;
   CableWatch cable;
-  PageHooks page = {batteryLine(), [&] { rulers = showRulers(); }, startAgain};
+  PageHooks page = {batteryLine(), report::pushProblem(), [&] { rulers = showRulers(); }, startAgain};
   if (!updateNote.length()) lookForUpdate(true, sayInstalling);
   page.updates = updateNote;
   page.update = [](const std::function<void()> &installing) {
@@ -821,7 +822,7 @@ bool attend() {
   return again || rulers;
 }
 
-// Tell the report server, if this build has one, how the wake went. A wake
+// Tell the owner's servers, if they have any, how the wake went. A wake
 // that stayed offline goes online for it only on the bench or after an update.
 // The server may answer with a change someone has left there for this frame
 // (adjust.h). True if it did, and the picture should be drawn again.
@@ -831,6 +832,7 @@ bool sendReport(const char *event, bool goOnline) {
     bool networkTime;
     if (!goOnline || !connect(networkTime)) return false;
   }
+  report::push();
   String answer;
   JsonDocument wish;
   if (!report::send(event, settings.size, &answer) || deserializeJson(wish, answer) || !wish["settings"].is<JsonObject>()) return false;
@@ -869,7 +871,7 @@ void setup() {
   }
   Serial.begin(115200);
   settings.load();
-  report::sendTo(settings.reportUrl);
+  report::sendTo(settings.reportUrl, settings.prometheus);
   restoreTimezone();
   if (settings.timezone != "auto") {  // the owner's choice does not wait for a successful lookup
     setenv("TZ", settings.timezone.c_str(), 1);
@@ -913,9 +915,15 @@ void setup() {
   }
   // After an update too, for whoever sent it: nobody has to go to the frame.
   if (online && (pressed || justUpdated || (!trial && plugStayLeft()))) {
+    String reports = settings.reportUrl, prometheus = settings.prometheus;
     while (attend()) {
       if (buttonHeld()) setupMode();
       run(true);
+    }
+    // A program gave the frame somewhere to report to: do that now, not at the next wake.
+    if (reports != settings.reportUrl || prometheus != settings.prometheus) {
+      report::sendTo(settings.reportUrl, settings.prometheus);
+      sendReport("changed", true);
     }
   }
   deepSleep();

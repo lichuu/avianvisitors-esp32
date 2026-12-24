@@ -268,7 +268,11 @@ String setupPage(const Settings &s, const std::vector<String> &networks, const P
           "> The frame has its mat in<small>Untick to draw right to the panel's edges.</small></label>"
           "<label>Battery size (mAh)<input type=number name=batteryMah min=500 max=30000 value=" + String(s.batteryMah) +
           "><small>Printed on the battery. Used to say how long charging will take.</small></label>"
-          "<label>Send battery reports to<input type=text name=reportUrl autocapitalize=none autocorrect=off "
+          "<label>Send the battery level to Prometheus<input type=text name=prometheus autocapitalize=none autocorrect=off "
+          "spellcheck=false placeholder=\"nowhere\" value=\"" + escapeHtml(s.prometheus) + "\"><small>" +
+          (status.prometheus.length() ? "<b>" + escapeHtml(status.prometheus) + "</b>" : String("Its address, like http://192.168.1.20:9090.")) +
+          " It has to accept remote writes.</small></label>"
+          "<label>Send status reports to<input type=text name=reportUrl autocapitalize=none autocorrect=off "
           "spellcheck=false placeholder=\"nowhere\" value=\"" + escapeHtml(s.reportUrl) + "\"></label>";
   if (ART_SETS[0].key) {
     html += "<label>Artwork<select name=art>";

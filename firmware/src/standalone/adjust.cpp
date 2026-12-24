@@ -19,12 +19,13 @@ bool adjust(Settings &settings, JsonObjectConst wish, bool atHome, String &error
         error = "mat: not a window on this screen";
         return false;
       }
-    } else if (name == "reports" && atHome && value.is<const char *>()) {
-      next.reportUrl = value.as<const char *>();
-      if (next.reportUrl.length() && !next.reportUrl.startsWith("http://") && !next.reportUrl.startsWith("https://")) {
-        error = "reports: not a web address";
+    } else if ((name == "reports" || name == "prometheus") && atHome && value.is<const char *>()) {
+      String typed = value.as<const char *>(), address = Settings::webAddress(typed);
+      if (typed.length() && !address.length()) {
+        error = name + ": not a web address";
         return false;
       }
+      (name == "reports" ? next.reportUrl : next.prometheus) = address;
     } else {
       error = name == "size" ? String("size: a whole number from ") + Settings::SMALLEST + " to " + Settings::LARGEST
                              : name.substring(0, 24) + ": not a setting, or not a value it takes";

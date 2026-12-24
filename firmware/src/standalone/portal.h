@@ -11,6 +11,7 @@
 // What the page needs from the rest of the frame.
 struct PageHooks {
   String battery;                    // a line on how it is doing, or empty
+  String prometheus;                 // what went wrong with sending the battery's level, or empty
   std::function<void()> drawRulers;  // puts the alignment rulers on the panel
   std::function<void()> startAgain;  // begins afresh with the settings just saved; does not return
   // For the home network only.

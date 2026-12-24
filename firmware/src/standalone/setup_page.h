@@ -11,6 +11,7 @@ struct PageStatus {
   bool atHome;      // on the home network, on a frame that is set up
   String battery;   // a line on the battery, or empty
   String updates;   // how the last look for an update went (at home only)
+  String prometheus;  // what went wrong with sending the battery's level, or empty
 };
 
 // The setup form, filled in with the current settings. The saved Wi-Fi

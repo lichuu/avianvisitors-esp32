@@ -161,7 +161,8 @@ curl http://avian-frame.local/api/settings -H 'Content-Type: application/json' -
 | `names` | the birds' names, `true` or `false` |
 | `eyebrow` | the small first line of the title, `true` or `false` |
 | `mat` | `[left, right, top, bottom]` on the rulers, or `null` |
-| `reports` | the report address (below) |
+| `prometheus` | where the battery's level goes (below), or `""` |
+| `reports` | the report address (below), or `""` |
 
 The rest of the time the frame is asleep and cannot be reached. One that sends
 reports picks changes up with its next one: leave them on the render host's
@@ -227,7 +228,7 @@ uv run --with pyserial --with pillow tools/bench.py "panel on" probe        # wi
 probe, setting the clock to try the redraw schedule, and a real deep sleep.
 Never put the bench build on a frame that is going on a wall.
 
-To follow a frame without a cable, give it a report address: "Send battery
+To follow a frame without a cable, give it a report address: "Send status
 reports to" under More options, like `https://your-host/report`. After a wake
 that goes online (and after an update) it posts what it did, its battery,
 signal and firmware to the render host, which lists the reports on its settings
@@ -236,6 +237,37 @@ port at `/debug`.
 Reports carry no network name, password, station or location, and the server
 keeps only the fields it knows. Its answer can only change how the picture is
 drawn. Without an address a frame never sends one.
+
+### Battery level in Prometheus
+
+To graph the battery, give the frame the address of your own Prometheus: "Send
+the battery level to Prometheus" under More options, like
+`http://192.168.1.20:9090`. The frame is asleep nearly all the time, so it
+cannot be scraped. It pushes instead, with Prometheus remote write, each time
+it goes online: about every half hour in the day, and when a cable goes in or
+comes out. It is empty to begin with, and the frame then sends nothing.
+
+| Metric | |
+| --- | --- |
+| `avian_frame_battery_percent` | the level on the picture |
+| `avian_frame_battery_volts` | |
+| `avian_frame_charging` | 1 on a charger, otherwise 0 |
+| `avian_frame_wifi_dbm` | signal strength |
+
+All have `job="avian-frame"` and the frame's hardware address as `instance`.
+
+- Prometheus takes remote writes only when started with
+  `--web.enable-remote-write-receiver`. VictoriaMetrics always does.
+- The frame adds `/api/v1/write` to an address with no path. For a server that
+  uses another path, give the whole address.
+- Readings are further apart than Prometheus looks back by default, so ask for
+  `last_over_time(avian_frame_battery_percent[1h])`.
+- An `https` address works, but its certificate is not checked: do not put a
+  password in it.
+
+A server that does not answer five times in a row is tried once a day until it
+does, so a frame that has moved house does not spend its battery on it. The
+same goes for the report address.
 
 ### Charging
 

@@ -2,22 +2,28 @@
 // battery and its firmware to a server you run: server/app.py takes them at
 // POST /report and shows them on the settings port at /debug.
 //
-// Off unless the owner gives an address on the setup page (or the build sets
-// one with -D REPORT_URL="https://host/report"), so a frame that has been given
-// away never calls anyone on its own. A report carries no
-// network name, password, station or location; see send() for every field.
+// It can also push the battery's level to the owner's own Prometheus, or
+// anything else that takes its remote writes.
+//
+// Both are off unless the owner gives an address on the setup page (or the
+// build sets one for reports, with -D REPORT_URL="https://host/report"), so a
+// frame that has been given away never calls anyone on its own. Neither
+// carries a network name, password, station or location; see send() and push()
+// for every field.
 #pragma once
 
 #include <Arduino.h>
 
 namespace report {
 
-// Where reports go; empty for nowhere. Call once at boot, before the rest.
-void sendTo(const String &url);
-bool enabled();
+// Where reports and the battery's level go; empty for nowhere. Call at boot,
+// before the rest, and when they change.
+void sendTo(const String &reports, const String &prometheus);
+bool enabled();  // either of them
 
-// Whether the battery is on a charger, for the next report.
-void charging(bool on);
+// How the battery is, for the next report: millivolts (0 for no battery), the
+// level in percent, and whether it is on a charger.
+void battery(int millivolts, int percent, bool charging);
 
 // What this wake ended up doing ("no change; skip", "panel updated", ...).
 // The next report carries it.
@@ -32,6 +38,12 @@ bool firmwareChanged();
 // "new firmware" or "asked", and `size` how large the picture is drawn. Gives
 // back what the server had to say.
 bool send(const char *event, int size, String *answer = nullptr);
+
+// Send the battery's level to Prometheus now, if there is one and Wi-Fi is up.
+bool push();
+
+// Why the last push failed, for the owner; empty if it did not.
+String pushProblem();
 
 // Notes that the change the server asked for, by its number, has been made or
 // refused, so that the next report says so and the server stops asking.

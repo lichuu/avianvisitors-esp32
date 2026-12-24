@@ -54,9 +54,8 @@ Settings fromForm(WebServer &form, Settings next) {
   next.mat = form.hasArg("mat");
   if (form.hasArg("size")) next.size = constrain(form.arg("size").toInt(), Settings::SMALLEST, Settings::LARGEST);
   next.batteryMah = constrain(form.arg("batteryMah").toInt(), 500, 30000);
-  next.reportUrl = form.arg("reportUrl");
-  next.reportUrl.trim();
-  if (!next.reportUrl.startsWith("http://") && !next.reportUrl.startsWith("https://")) next.reportUrl = "";
+  next.reportUrl = Settings::webAddress(form.arg("reportUrl"));
+  next.prometheus = Settings::webAddress(form.arg("prometheus"));
   if (form.hasArg("art")) next.art = form.arg("art");
   if (form.hasArg("holidayArt")) next.holidayArt = form.arg("holidayArt");
   Settings before = next;
@@ -168,7 +167,7 @@ class Pages {
       : settings(current), frame(hooks), atHome(home), networks(found), updates(hooks.updates) {
     static const char *headers[] = {"Origin"};
     server.collectHeaders(headers, 1);
-    on("/", HTTP_GET, [this] { server.send(200, "text/html", setupPage(settings, networks, {atHome, frame.battery, updates})); });
+    on("/", HTTP_GET, [this] { server.send(200, "text/html", setupPage(settings, networks, {atHome, frame.battery, updates, frame.prometheus})); });
     on("/save", HTTP_POST, [this] { save(); });
     // "Find stations": see STATION_PICKER in setup_page.cpp.
     on("/stations", HTTP_POST, [this] {
@@ -292,6 +291,7 @@ class Pages {
     describe(settings, out.to<JsonObject>());
     if (error.length()) out["error"] = error;
     out["reports"] = settings.reportUrl;
+    out["prometheus"] = settings.prometheus;
     out["version"] = VERSION;
     out["battery"] = frame.battery;
     out["updates"] = updates;

@@ -35,7 +35,15 @@ struct Settings {
   bool upsideDown = false;
   int batteryMah = 8000;    // the battery's size, for saying how long charging will take
   String reportUrl;         // where to send health reports (report.h); empty for nowhere
+  String prometheus;        // where to send the battery's level (report.h); empty for nowhere
   bool verified = false;  // these Wi-Fi details have connected at least once
+
+  // An address as the owner types it: "192.168.1.20:9090" will do. Empty if it is not one.
+  static String webAddress(String typed) {
+    typed.trim();
+    if (!typed.length() || typed.startsWith("http://") || typed.startsWith("https://")) return typed;
+    return typed.indexOf("://") < 0 && typed.indexOf(' ') < 0 ? "http://" + typed : String();
+  }
 
   bool aligned() const { return matRight > matLeft; }
 
@@ -81,6 +89,7 @@ struct Settings {
     upsideDown = p.getBool("upsideDown", false);
     batteryMah = p.getInt("batteryMah", batteryMah);
     reportUrl = p.getString("reportUrl", reportUrl);
+    prometheus = p.getString("prometheus", prometheus);
     verified = p.getBool("verified", false);
   }
 
@@ -114,6 +123,7 @@ struct Settings {
     p.putBool("upsideDown", upsideDown);
     p.putInt("batteryMah", batteryMah);
     p.putString("reportUrl", reportUrl);
+    p.putString("prometheus", prometheus);
     p.putBool("verified", verified);
   }
 };

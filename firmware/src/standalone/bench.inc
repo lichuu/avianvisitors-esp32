@@ -86,7 +86,10 @@ bool benchSet(const String &key, const String &value) {
   else if (key == "redraw") settings.redrawMode = constrain(value.toInt(), 0, 3);
   else if (key == "redrawGap") settings.redrawGapHours = constrain(value.toInt(), 1, 24);
   else if (key == "batteryMah") settings.batteryMah = constrain(value.toInt(), 500, 30000);
-  else if (key == "report") { settings.reportUrl = value; report::sendTo(value); }
+  else if (key == "report" || key == "prometheus") {
+    (key == "report" ? settings.reportUrl : settings.prometheus) = value;
+    report::sendTo(settings.reportUrl, settings.prometheus);
+  }
   else if (key == "redrawHour") settings.redrawHour = constrain(value.toInt(), 0, 23);
   else return false;
   if (key == "ssid" || key == "password") settings.verified = false;
@@ -159,7 +162,7 @@ void benchNoteFirmware() {
         Serial.println("status | set <key> <value> | run | check | birds <Genus species=count;...> | setup | rulers");
         Serial.println("shot | panel on|off | probe | net | stations <zip> | tiles | battery | watch <seconds> | update [forget] | report | page | portal | home | clear | erase | sleep | reboot");
         Serial.println("keys: ssid password zip station country timezone names eyebrow mat upsideDown align (l,r,t,b) art holidayArt (set ids)");
-        Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour batteryMah report");
+        Serial.println("      quietStart quietEnd pollMinutes redraw (0-3) redrawGap redrawHour batteryMah report prometheus");
         Serial.println("clock <unix seconds>   set the clock, to try the redraw schedule");
       } else if (command == "status") {
         benchStatus();
@@ -248,11 +251,15 @@ void benchNoteFirmware() {
           Serial.println("update: nothing newer than what is running");
         }
       } else if (command == "report") {
-        // Send a health report now.
+        // Send a health report and the battery's level now, wherever they go.
         bool networkTime = false;
-        if (!report::enabled()) error = "no address: set report <url>";
+        if (!report::enabled()) error = "no address: set report <url> or set prometheus <url>";
         else if (WiFi.status() != WL_CONNECTED && !connect(networkTime)) error = "could not join Wi-Fi";
-        else if (!report::send("asked", settings.size)) error = "the server did not take it";
+        else {
+          levelAtWake = batteryLevel();
+          if (settings.prometheus.length() && !report::push()) error = "Prometheus did not take it";
+          if (settings.reportUrl.length() && !report::send("asked", settings.size)) error = "the server did not take it";
+        }
       } else if (command == "clock") {
         timeval at = {time_t(rest.toInt()), 0};
         if (at.tv_sec < CLOCK_IS_SET) error = "give the time as unix seconds";
@@ -287,7 +294,7 @@ void benchNoteFirmware() {
         el133uf1::probe(Serial);
       } else if (command == "portal") {
         Serial.println("serving the setup page on the 'Avian Frame' network; restarts when saved");
-        runPortal(settings, {batteryLine(), [] { showRulers(); }, startAgain});
+        runPortal(settings, {batteryLine(), report::pushProblem(), [] { showRulers(); }, startAgain});
       } else if (command == "home") {
         // The page on the home network, as after a press of the button.
         bool networkTime = false;
