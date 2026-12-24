@@ -108,10 +108,10 @@ as it is back. After a press of the button it says so at once. The time zone for
 postal code's state in the US and from the connection's location elsewhere;
 More options on the setup page overrides it.
 
-A bird never heard there before gets a small star by its name for a week, and a
-place on the picture even if it called only a few times (three calls, since one
-or two are often a mistake). The frame starts its list of known birds from
-BirdWeather's records for the station or the area.
+A bird never heard there before sparkles for a week: a few small glints stand
+round it. It gets a place on the picture even if it called only a few times
+(three calls, since one or two are often a mistake). The frame starts its list
+of known birds from BirdWeather's records for the station or the area.
 
 On New Year's Day the picture looks back: the twelve birds heard most in the
 year, under the headline "A Year in Birds", with the year's totals below.

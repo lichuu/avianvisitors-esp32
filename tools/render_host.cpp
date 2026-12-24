@@ -1,7 +1,7 @@
 // Runs the board's collage renderer on a PC.
 //   g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/collage/collage.cpp -o render_host
 //   ./render_host assets.bin frame.bin [--no-names] [--no-eyebrow] [--mat] [--window=l,r,t,b] [--rulers] [--outline] [--size=100] [--setup] [--year] "Cyanocitta cristata=40" "Poecile atricapillus=25*" ...
-// A * after a count marks a new bird, which gets a star.
+// A * after a count marks a new bird, which sparkles.
 // frame.bin is what the panel would be sent; server/panel.py's unpack() turns it into a PNG.
 #include <cstdio>
 #include <cstdlib>

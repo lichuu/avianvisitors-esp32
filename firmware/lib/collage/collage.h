@@ -21,7 +21,7 @@ constexpr size_t FRAME_BYTES = WIDTH * HEIGHT / 2;
 struct Bird {
   const char *sci;  // scientific name, as BirdWeather reports it
   uint32_t count;
-  bool isNew = false;  // gets a small star by its name
+  bool isNew = false;  // sparkles: small glints stand round it
 };
 
 struct Options {

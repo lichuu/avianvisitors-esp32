@@ -125,7 +125,7 @@ void saveBook(Preferences &store, const firsts::Book &book) {
 }
 
 // Opens the list kept for `where`, or starts one from BirdWeather's records.
-// Without the records there is no list, and no stars: they are asked for again
+// Without the records there is no list, and none sparkles: they are asked for again
 // the next day.
 bool openBook(Preferences &store, const String &where, uint32_t today, firsts::Book &book) {
   if (store.getString("where", "") == where) {

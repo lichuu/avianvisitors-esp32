@@ -2,8 +2,8 @@
 //
 // The frame keeps a list of every species heard where it listens. It starts
 // from BirdWeather's records, so on its first day the usual birds are not all
-// news. A bird that is not on the list is new: it joins the list, gets a star
-// on the picture for a week, and a place there even if it called only a little.
+// news. A bird that is not on the list is new: it joins the list, sparkles on
+// the picture for a week, and gets a place there even if it called only a little.
 //
 // Portable C++ with no Arduino dependencies: tools/firsts_test.cpp runs it on a PC.
 #pragma once

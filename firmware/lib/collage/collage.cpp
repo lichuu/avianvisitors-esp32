@@ -201,8 +201,8 @@ struct Tile {
   float labelScale = 1;
   float labelX = 0, labelY = 0; // the label's origin, relative to the tile's top-left
   Box labelBox{};               // likewise
-  bool isNew = false;           // has a star
-  Box star{};                   // the room it takes, likewise
+  bool isNew = false;           // sparkles
+  std::vector<Box> glints;      // the room each glint takes, likewise
   const uint8_t *measured = nullptr;  // the label `pen` was measured on
   float pen = 0;                // the width of its pen line as captured, css px
   explicit Tile(const uint8_t *p) : sprite(p) {}
@@ -287,52 +287,57 @@ bool eachPiece(const Tile &t, F visit) {
   return false;
 }
 
-// A new bird's star stands before its name, or by its head if names are off,
-// on the nearest spot there that is clear of the bird and the lettering.
-constexpr float STAR = 14, STAR_MARGIN = 2;   // across, and clear on each side; css px
-constexpr int STAR_REACH = 40, STAR_STEP = 2;  // how far to look for that spot
+// A new bird sparkles: a few glints of different sizes stand round it, each as
+// close to the bird as it can be, clear of the lettering and of the others.
+// Directions are in degrees, clockwise from the right; the sizes, in css px,
+// are for a bird GLINT_BIRD across, and smaller for a smaller one.
+struct Glint {
+  float direction, size;
+};
+constexpr Glint GLINTS[] = {{-48, 16}, {-112, 11}, {-168, 13}, {128, 11}, {68, 13}, {8, 11}};
+constexpr float GLINT_BIRD = 130, GLINT_SMALLEST = 0.75f, GLINT_MARGIN = 3;
+constexpr float GLINT_REACH = 16;  // how far from the bird one may stand, to get past a name
 
-void placeStar(Tile &t) {
+void placeGlints(Tile &t) {
+  t.glints.clear();
   if (!t.isNew) return;
-  constexpr float HALF = STAR / 2 + STAR_MARGIN;
-  float wantX = t.w * 0.85f, wantY = -HALF;
-  if (t.label) {
-    float first = 1e9f;
-    eachPiece(t, [&](const Box &b, bool lettering) {
-      if (lettering && b.x0 < first) {
-        first = b.x0;
-        wantX = b.x0 - HALF;
-        wantY = (b.y0 + b.y1) / 2;
+  float shrink = std::clamp(t.w / GLINT_BIRD, GLINT_SMALLEST, 1.0f);
+  float turned = int(t.cells.size() * 7 % 41) - 20;  // so that no two birds have the same ring
+  for (const Glint &glint : GLINTS) {
+    float half = glint.size * shrink / 2 + GLINT_MARGIN;
+    bool found = false;
+    for (int aside : {0, 9, -9, 18, -18, 27, -27}) {  // where a name is in the way, a little to one side
+      float angle = (glint.direction + turned + aside) * float(M_PI) / 180, dx = cosf(angle), dy = sinf(angle);
+      float left = -1;  // where this direction leaves the bird
+      for (float r = 0; r < t.w + t.h && (left < 0 || r <= left + GLINT_REACH); r += 2) {
+        float x = t.w / 2 + r * dx, y = t.h / 2 + r * dy;
+        Box room{x - half, y - half, x + half, y + half};
+        auto meets = [&](const Box &b) { return b.x0 < room.x1 && b.x1 > room.x0 && b.y0 < room.y1 && b.y1 > room.y0; };
+        bool onBird = false;
+        bool taken = eachPiece(t, [&](const Box &b, bool lettering) { return meets(b) && (onBird = !lettering, true); });
+        if (onBird) {
+          left = -1;
+          continue;
+        }
+        if (left < 0) left = r;
+        if (taken || std::any_of(t.glints.begin(), t.glints.end(), meets)) continue;
+        t.glints.push_back(room);
+        found = true;
+        break;
       }
-      return false;
-    });
-  }
-  float best = 1e9f, x = wantX, y = wantY;
-  for (int dy = -STAR_REACH; dy <= STAR_REACH; dy += STAR_STEP) {
-    for (int dx = -STAR_REACH; dx <= STAR_REACH; dx += STAR_STEP) {
-      float distance = hypotf(dx, dy), atX = wantX + dx, atY = wantY + dy;
-      if (distance >= best) continue;
-      Box room{atX - HALF, atY - HALF, atX + HALF, atY + HALF};
-      bool taken = eachPiece(t, [&](const Box &b, bool) {
-        return b.x0 < room.x1 && b.x1 > room.x0 && b.y0 < room.y1 && b.y1 > room.y0;
-      });
-      if (taken) continue;
-      best = distance;
-      x = atX;
-      y = atY;
+      if (found) break;
     }
   }
-  t.star = {x - HALF, y - HALF, x + HALF, y + HALF};
 }
 
-// Everything a tile draws, relative to its top-left: the bird, its name, its star.
+// Everything a tile draws, relative to its top-left: the bird, its name, its glints.
 Box extent(const Tile &t) {
   Box all{0, 0, t.w, t.h};
   auto include = [&](const Box &b) {
     all = {std::min(all.x0, b.x0), std::min(all.y0, b.y0), std::max(all.x1, b.x1), std::max(all.y1, b.y1)};
   };
   if (t.label) include(t.labelBox);
-  if (t.isNew) include(t.star);
+  for (const Box &b : t.glints) include(b);
   return all;
 }
 
@@ -421,7 +426,10 @@ class Packer {
     auto placed = [&](const Box &b, bool lettering) {
       return visit(range(tx + b.x0, ty + b.y0, tx + b.x1, ty + b.y1), lettering ? std::min(pad_, LABEL_PAD) : pad_);
     };
-    if (!eachPiece(t, placed) && t.isNew) placed(t.star, true);
+    if (eachPiece(t, placed)) return;
+    for (const Box &b : t.glints) {
+      if (placed(b, true)) return;
+    }
   }
 
   bool collides(const Tile &t, float tx, float ty) const {
@@ -520,7 +528,7 @@ Box layout(const Header &head, std::vector<Tile> &tiles, std::vector<uint32_t> c
     t.w = sqrtf(t.area * t.aspect);
     t.h = t.w / t.aspect;
     assignLabel(t, names);
-    placeStar(t);
+    placeGlints(t);
     order.push_back(&t);
   }
 
@@ -541,7 +549,7 @@ Box layout(const Header &head, std::vector<Tile> &tiles, std::vector<uint32_t> c
       t->w *= scale;
       t->h *= scale;
       assignLabel(*t, names);
-      placeStar(*t);
+      placeGlints(*t);
     }
     packer.pack(order);
     b = clusterBounds(order);
@@ -750,11 +758,16 @@ void fillShape(Canvas &canvas, const float (&corners)[N][2], float left, float t
   }
 }
 
-// Five points, a little plumper than the usual star so it keeps its shape small.
-void drawStar(Canvas &canvas, float left, float top, float size) {
-  float corners[10][2];
-  for (int i = 0; i < 10; i++) {
-    float reach = i % 2 ? 0.23f : 0.5f, turn = i * float(M_PI) / 5;
+// A glint: four thin points with hollow sides. It sits on whole pixels, an odd
+// number across, or its points would come out uneven.
+void drawGlint(Canvas &canvas, float left, float top, float size) {
+  int across = int(size / 2) * 2 + 1;
+  left = roundf(left + (size - across) / 2);
+  top = roundf(top + (size - across) / 2);
+  size = across;
+  float corners[16][2];
+  for (int i = 0; i < 16; i++) {
+    float reach = i % 4 == 0 ? 0.5f : i % 4 == 2 ? 0.17f : 0.23f, turn = i * float(M_PI) / 8;
     corners[i][0] = 0.5f + reach * sinf(turn);
     corners[i][1] = 0.5f - reach * cosf(turn);
   }
@@ -1001,9 +1014,11 @@ int render(const uint8_t *pack, const Bird *birds, int count, const Options &opt
                     (t.labelBox.y1 - t.labelBox.y0) * scale, head.ink);
   }
   for (Tile &t : tiles) {
-    if (!t.placed || !t.isNew) continue;
-    auto [x, y] = place(t.x + t.star.x0 + STAR_MARGIN, t.y + t.star.y0 + STAR_MARGIN);
-    drawStar(canvas, x, y, STAR * scale);
+    if (!t.placed) continue;
+    for (const Box &b : t.glints) {
+      auto [x, y] = place(t.x + b.x0 + GLINT_MARGIN, t.y + b.y0 + GLINT_MARGIN);
+      drawGlint(canvas, x, y, (b.x1 - b.x0 - 2 * GLINT_MARGIN) * scale);
+    }
   }
   if (options.outline) {
     // A check on the alignment: with the readings right, this line shows as
