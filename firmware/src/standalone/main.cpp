@@ -908,6 +908,7 @@ void setup() {
   if (setUp) setupMode();
   // Nobody used the setup page, or they left it: the birds come back at once.
   bool online = settings.complete() && run(pressed || setUp, cable);
+  if (pressed || setUp || cable != charge::NOTHING) report::tryAgain();
   const char *events[] = {"wake", "charging started", "charging stopped", "battery full"};
   if (sendReport(newFirmware ? "new firmware" : events[cable], BENCH_BUILD || newFirmware || cable != charge::NOTHING) && !quietNow()) {
     online = run(true);

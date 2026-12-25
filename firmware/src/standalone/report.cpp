@@ -106,6 +106,8 @@ void sendTo(const String &reports, const String &metrics) {
 
 bool enabled() { return address.length() || prometheus.length(); }
 
+void tryAgain() { reportLine.silent = prometheusLine.silent = 0; }
+
 void battery(int millivolts, int percent, bool charging) {
   batteryMv = millivolts, batteryLevel = percent, onCharger = charging;
 }

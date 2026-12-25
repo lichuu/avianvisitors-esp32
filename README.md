@@ -265,9 +265,9 @@ All have `job="avian-frame"` and the frame's hardware address as `instance`.
 - An `https` address works, but its certificate is not checked: do not put a
   password in it.
 
-A server that does not answer five times in a row is tried once a day until it
-does, so a frame that has moved house does not spend its battery on it. The
-same goes for the report address.
+A server that does not answer five times in a row is then tried once a day, so a
+frame that has moved house does not spend its battery on it. Pressing the button
+or plugging the cable in tries it at once. The same goes for the report address.
 
 ### Charging
 

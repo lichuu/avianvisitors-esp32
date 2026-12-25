@@ -21,6 +21,9 @@ namespace report {
 void sendTo(const String &reports, const String &prometheus);
 bool enabled();  // either of them
 
+// Someone is at the frame: addresses given up on for the day get another chance.
+void tryAgain();
+
 // How the battery is, for the next report: millivolts (0 for no battery), the
 // level in percent, and whether it is on a charger.
 void battery(int millivolts, int percent, bool charging);
