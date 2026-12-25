@@ -27,6 +27,9 @@ constexpr int FULL_MV = 4170;
 // or not, and starts again only once the cable has been out.
 constexpr int CHARGE_MA = 297;
 constexpr float TIMER_HOURS = 8.06f;
+// Where the owner is told to unplug. A pouch cell lasts longest if it does not
+// sit full, and the frame has no way to stop the charger itself.
+constexpr int ENOUGH_PERCENT = 80;
 // Past the longest that timer can run, nothing is charging, whatever was seen.
 constexpr float GIVE_UP_HOURS = 9.6f;
 
@@ -106,7 +109,7 @@ inline bool timedOut(int64_t seconds) {
   return seconds >= TIMER_HOURS * 0.86f * 3600 && seconds <= TIMER_HOURS * 1.18f * 3600;
 }
 
-// Hours of charging left at `percent` in a cell of `mAh`.
-inline float hoursLeft(int percent, int mAh) { return (100 - percent) / 100.0f * mAh / CHARGE_MA; }
+// Hours of charging left until that is enough, at `percent` in a cell of `mAh`.
+inline float hoursLeft(int percent, int mAh) { return (ENOUGH_PERCENT - percent) / 100.0f * mAh / CHARGE_MA; }
 
 }  // namespace charge

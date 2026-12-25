@@ -155,7 +155,8 @@ charge::Event readBattery() {
   charge::Event event = watch.take(mv, now);
   if (event == charge::STARTED) timerRanOut = false;
   if (event == charge::STOPPED) {
-    timerRanOut = charge::timedOut(now - since) && battery::percent(mv) < 95;
+    // The level sags once the current stops: having said it can be unplugged, the picture does not take that back.
+    timerRanOut = charge::timedOut(now - since) && std::max(battery::percent(mv), drawnLevel) < charge::ENOUGH_PERCENT;
   }
   return event;
 }
@@ -172,15 +173,15 @@ int batteryLevel() {
 int levelAtWake = -1;
 
 String chargingLine() {
-  if (watch.full) return "Fully charged. You can unplug it.";
+  if (levelAtWake >= charge::ENOUGH_PERCENT) return String(levelAtWake) + "% charged. You can unplug it.";
   int hours = std::max(1L, lroundf(charge::hoursLeft(levelAtWake, settings.batteryMah)));
-  return String(levelAtWake) + "%, full in about " + hours + (hours == 1 ? " hour" : " hours");
+  return String(levelAtWake) + "%, done in about " + hours + (hours == 1 ? " hour" : " hours");
 }
 
 // The battery, for the top of the web page.
 String batteryLine() {
   if (levelAtWake < 0) return "";
-  if (watch.charging) return watch.full ? chargingLine() : "Charging: " + chargingLine();
+  if (watch.charging) return levelAtWake >= charge::ENOUGH_PERCENT ? chargingLine() : "Charging: " + chargingLine();
   return "Battery about " + String(levelAtWake) + "%" +
          (levelAtWake < battery::LOW_PERCENT ? ": low, plug the cable in underneath" : "");
 }
@@ -664,7 +665,8 @@ bool run(bool redraw, charge::Event cable = charge::NOTHING) {
   lowDecided = -1;
   levelAtWake = batteryLevel();
   bool asked = redraw || cable;  // someone is at the frame
-  redraw |= cable || (watch.charging && levelAtWake >= drawnLevel + LEVEL_STEP);
+  redraw |= cable || (watch.charging && (levelAtWake >= drawnLevel + LEVEL_STEP ||
+                                         (levelAtWake >= charge::ENOUGH_PERCENT && drawnLevel < charge::ENOUGH_PERCENT)));
   if (timerRanOut && time(nullptr) - watch.since > PAUSED_NOTE_SECONDS) {
     timerRanOut = false;  // the cable is long out, or nobody is going to move it
     redraw = true;

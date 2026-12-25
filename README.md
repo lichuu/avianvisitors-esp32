@@ -273,8 +273,12 @@ or plugging the cable in tries it at once. The same goes for the report address.
 
 The picture carries a tiny battery in its bottom right corner. On a charger it
 becomes a large one, with the level and about how many hours are left; it is
-redrawn when the cable goes in, every ten points, when the battery is full and
-when the cable comes out.
+redrawn when the cable goes in, every ten points, at 80%, when the battery is
+full and when the cable comes out.
+
+At 80% it says to unplug the cable: a pouch battery lasts longest if it is not
+kept full. The frame cannot stop the charger itself, so one left plugged in
+goes on towards 100%.
 
 The EE02 board connects neither USB power nor the charger's status to the
 ESP32, so a cable cannot wake the frame. It reads the battery's voltage once a
