@@ -144,6 +144,7 @@ bool lowBattery();
   rtc_gpio_pulldown_dis(BUTTON);
   esp_sleep_enable_ext0_wakeup(BUTTON, 0);
   esp_sleep_enable_timer_wakeup(uint64_t(left) * 1000000ULL);
+  el133uf1::powerDown();
   esp_deep_sleep_start();
 }
 
@@ -196,7 +197,6 @@ void reallySleep() {
   Serial.flush();
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
-  el133uf1::powerDown();
   nap();
 }
 

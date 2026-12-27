@@ -24,7 +24,8 @@ const char *lastReport();
 void probe(Print &out);
 
 // Cuts the board's switched 3.3 V rail, which feeds the panel, and keeps it
-// off through deep sleep. The picture stays; show() turns the rail back on.
+// off through deep sleep. The picture stays; show() turns the rail back on. So
+// does waking up: call this before every sleep, however short the wake.
 void powerDown();
 
 }  // namespace el133uf1

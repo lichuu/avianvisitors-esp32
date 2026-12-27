@@ -196,6 +196,9 @@ void probe(Print &out) {
 void powerDown() {
   pinMode(PIN_ENABLE, OUTPUT);
   digitalWrite(PIN_ENABLE, LOW);
+  // A pin held through sleep wakes up held at its default level, and this one's
+  // is high: the serial port's output. Let go of it, or it stays there.
+  gpio_hold_dis(gpio_num_t(PIN_ENABLE));
   gpio_hold_en(gpio_num_t(PIN_ENABLE));
   gpio_deep_sleep_hold_en();
 }
