@@ -12,6 +12,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace charge {
@@ -20,6 +21,9 @@ constexpr int EVERY_SECONDS = 60;
 // How far the voltage must move, in millivolts, within the last HISTORY
 // readings. 300 mA into a big cell lifts it by about 20 at once.
 constexpr int STEP_MV = 12, HISTORY = 10;
+// And how many times the usual scatter of the readings. A nearly empty cell is
+// twice as jumpy as a half full one, enough to look like a cable now and then.
+constexpr float SPREADS = 3;
 // At this voltage, with current still flowing in, the cell is as good as full.
 constexpr int FULL_MV = 4170;
 // The charger's own numbers, from its resistors on the board: BQ24070, 3.57K
@@ -51,7 +55,7 @@ struct Watch {
   // What to compare with: the middle one of the few lowest readings at rest,
   // of the few highest on the charger, so one stray reading does not set it.
   int level() const {
-    int16_t sorted[HISTORY];
+    int16_t sorted[HISTORY] = {};
     for (int i = 0; i < count; i++) {
       int at = i;
       for (; at > 0 && sorted[at - 1] > recent[i]; at--) sorted[at] = sorted[at - 1];
@@ -61,13 +65,25 @@ struct Watch {
     return charging ? sorted[count - 1 - in] : sorted[in];
   }
 
+  // How big a step has to be to stand out from these readings, in millivolts.
+  int step() const {
+    int sum = 0, squares = 0;
+    for (int i = 0; i < count; i++) {
+      int off = recent[i] - recent[0];
+      sum += off;
+      squares += off * off;
+    }
+    float mean = float(sum) / count;
+    return std::max(STEP_MV, int(lroundf(SPREADS * std::sqrt(std::max(0.0f, float(squares) / count - mean * mean)))));
+  }
+
   // Whether this reading would mean something. The caller then reads again,
   // for longer, so noise does not wake the frame.
   bool suspicious(int mv, int64_t now) const {
     if (!mv || count < 3) return false;
-    if (!charging) return mv >= level() + STEP_MV;
+    if (!charging) return mv >= level() + step();
     if (now - since > GIVE_UP_HOURS * 3600) return true;
-    if (mv <= level() - STEP_MV) return true;
+    if (mv <= level() - step()) return true;
     // A full cell takes next to no current, so there may be no step when the
     // cable comes out, only a slow sag.
     return full ? mv <= FULL_MV - 2 * STEP_MV : mv >= FULL_MV || mv <= first - STEP_MV;

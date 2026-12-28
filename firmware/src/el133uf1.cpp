@@ -145,7 +145,7 @@ bool show(const uint8_t *pixels) {
 
   command(BOTH, POF, {0x00});
   waitReady(5000);
-  command(LEFT, DSLP, {0xA5});
+  command(BOTH, DSLP, {0xA5});  // each half would otherwise stay awake for as long as it has power
   snprintf(report, sizeof report, "%s: data sent by %lu ms, refresh took %lu ms, %lu ms in all",
            started ? "drawn" : "refresh never signalled busy", sent, refresh, millis() - began);
   return started;

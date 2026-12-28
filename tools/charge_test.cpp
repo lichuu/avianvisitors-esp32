@@ -81,6 +81,22 @@ int main() {
       }
     }
   }
+  // Nearly empty, the real frame's readings scatter by 5 mV: hardly ever a cable
+  // that is not there, and still a real one soon enough.
+  int imagined = 0, missed = 0;
+  for (unsigned seed = 0; seed < 100; seed++) {
+    Cell cell{3580, 0.1f, 0.04f, 5.0f, 0, std::mt19937(seed)};
+    charge::Watch watch{};
+    int64_t now = 0;
+    for (int m = 0; m < 24 * 60; m++, now += 60) imagined += feed(watch, cell, IDLE, now, 8000) == charge::STARTED;
+    watch.charging = false;
+    int waited = 0;
+    while (waited < 60 && feed(watch, cell, CHARGING, now += 60, 8000) != charge::STARTED) waited++;
+    missed += waited >= 15;
+  }
+  expect(imagined <= 25, "imagines few cables on a jumpy cell, in 100 days", imagined, 0);
+  expect(!missed, "notices a cable on a jumpy cell", missed, 0);
+  printf("on a jumpy cell: %d cables imagined in 100 days, %d real ones missed\n", imagined, missed);
   // Nearly full: says so once, and not that it stopped.
   Cell cell{4120, 0.08f, 0.04f, 2.0f, 0, std::mt19937(7)};
   charge::Watch watch{};
