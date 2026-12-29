@@ -136,9 +136,11 @@ bool lowBattery();
 }
 
 // Sleeps until the next battery reading, or the next look for birds if that
-// comes first. The button wakes the frame too.
+// comes first. The button wakes the frame too. A version on trial has to show
+// that it can sleep and wake, so it does that often.
 [[noreturn]] void nap() {
-  int64_t left = std::clamp<int64_t>(dueAt - time(nullptr), 1, charge::EVERY_SECONDS);
+  int64_t longest = watch.settled() && !trial ? charge::AT_REST_SECONDS : charge::EVERY_SECONDS;
+  int64_t left = std::clamp<int64_t>(dueAt - time(nullptr), 1, longest);
   // The button's pull-up has to stay on while asleep.
   rtc_gpio_pullup_en(BUTTON);
   rtc_gpio_pulldown_dis(BUTTON);

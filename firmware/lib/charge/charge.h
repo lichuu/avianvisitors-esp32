@@ -3,8 +3,9 @@
 // The EE02 board wires neither USB power nor the charger's status pins to the
 // ESP32, so nothing can wake the frame when a cable goes in. But a cell's
 // voltage steps up when current starts flowing into it and down when it stops,
-// while a cell at rest only ever drifts down. The frame reads the voltage once
-// a minute, with the radio off, and this looks for the step.
+// while a cell at rest only ever drifts down. The frame reads the voltage with
+// the radio off, and this looks for the step: every half hour at rest, and once
+// a minute on the charger and for a while after it.
 //
 // Portable C++ with no Arduino dependencies: tools/charge_test.cpp runs it on
 // a PC against made-up cells. It lives in the clock's memory through deep
@@ -17,7 +18,7 @@
 
 namespace charge {
 
-constexpr int EVERY_SECONDS = 60;
+constexpr int EVERY_SECONDS = 60, AT_REST_SECONDS = 30 * 60;
 // How far the voltage must move, in millivolts, within the last HISTORY
 // readings. 300 mA into a big cell lifts it by about 20 at once.
 constexpr int STEP_MV = 12, HISTORY = 10;
@@ -66,16 +67,16 @@ struct Watch {
   }
 
   // How big a step has to be to stand out from these readings, in millivolts.
+  // Their scatter is taken from one reading to the next: over the hours these
+  // may span, a nearly empty cell falls a long way, and that is not scatter.
   int step() const {
-    int sum = 0, squares = 0;
-    for (int i = 0; i < count; i++) {
-      int off = recent[i] - recent[0];
-      sum += off;
-      squares += off * off;
-    }
-    float mean = float(sum) / count;
-    return std::max(STEP_MV, int(lroundf(SPREADS * std::sqrt(std::max(0.0f, float(squares) / count - mean * mean)))));
+    int squares = 0;
+    for (int i = 1; i < count; i++) squares += (recent[i] - recent[i - 1]) * (recent[i] - recent[i - 1]);
+    return std::max(STEP_MV, int(lroundf(SPREADS * std::sqrt(squares / 2.0f / std::max(count - 1, 1)))));
   }
+
+  // Whether nothing has happened for long enough to read the battery less often.
+  bool settled() const { return !charging && count == HISTORY; }
 
   // Whether this reading would mean something. The caller then reads again,
   // for longer, so noise does not wake the frame.

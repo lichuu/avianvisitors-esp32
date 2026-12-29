@@ -127,8 +127,9 @@ left. For a good estimate, enter your battery's size under More options.
 - **A large battery takes several goes.** The board charges slowly (about
   300 mA) and its charger stops after about eight hours, full or not. The
   picture tells you when to unplug the cable and plug it in again.
-- **It can take a minute to notice the cable.** The board has no way to sense
-  USB power, so the frame checks the battery's voltage once a minute.
+- **It can take half an hour to notice the cable.** The board has no way to
+  sense USB power, so the frame checks the battery's voltage every half hour.
+  Press REFRESH after plugging it in and it notices at once.
 
 ## Updates
 

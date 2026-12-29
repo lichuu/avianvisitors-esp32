@@ -120,8 +120,9 @@ g++ -O2 -std=c++17 -Ifirmware/lib/collage tools/render_host.cpp firmware/lib/col
 ## Charging detection
 
 The EE02 connects neither USB power nor the charger's status to the ESP32, so a
-cable can't wake the frame. Instead the frame wakes once a minute with the radio
-off, reads the battery's voltage and looks for the step that charging causes.
+cable can't wake the frame. Instead the frame wakes every half hour with the
+radio off, reads the battery's voltage and looks for the step that charging
+causes. While it's charging, and for ten minutes after, it does so once a minute.
 
 The code is in `firmware/lib/charge` and its test is `tools/charge_test.cpp`. To
 see the step on a real battery, run `bench "watch 120"`, which prints the
