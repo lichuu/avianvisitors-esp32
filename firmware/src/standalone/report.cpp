@@ -164,8 +164,7 @@ bool send(const char *event, int size, String *answer) {
   doc["psram"] = ESP.getFreePsram();
   doc["size"] = size;
   if (lastOutcome.length()) doc["outcome"] = lastOutcome;
-  const char *panel = el133uf1::lastReport();
-  if (panel && *panel) doc["panel"] = panel;
+  doc["panel"] = el133uf1::powerReport() + el133uf1::lastReport();
   {
     Preferences state;
     state.begin("state", true);

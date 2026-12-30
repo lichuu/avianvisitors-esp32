@@ -19,6 +19,13 @@ bool show(const uint8_t *pixels);
 // What the last show() did, or the step it stopped at.
 const char *lastReport();
 
+// Looks whether the panel's power was off during the sleep that just ended.
+// Call it first thing after a wake, before anything else here.
+void noteSleep();
+
+// What noteSleep() and show() found the panel's power to be, for the report.
+String powerReport();
+
 // Reports what the panel's BUSY line does through power-on and reset, to tell
 // a panel that is not answering from one that is not there.
 void probe(Print &out);

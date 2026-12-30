@@ -2,6 +2,7 @@
 
 #include <SPI.h>
 #include <driver/gpio.h>
+#include <soc/rtc_cntl_reg.h>
 
 namespace el133uf1 {
 namespace {
@@ -15,6 +16,9 @@ constexpr int PIN_DC = 10;
 constexpr int PIN_BUSY = 4;  // low while the panel is busy
 constexpr int PIN_RESET = 38;
 constexpr int PIN_ENABLE = 43;  // PWR_EN: high switches the 3.3 V rail on
+// The rail has a 10K resistor to this pin, which nothing here uses. (It goes to
+// a memory chip that is on the same rail.)
+constexpr int PIN_RAIL = 40;
 
 // The glass is two 600x1600 halves, each with its own controller. Setup
 // commands go to both or to the left one, which also runs the power supply.
@@ -56,6 +60,20 @@ bool waitWhile(int level, uint32_t timeoutMs) {
 
 bool waitReady(uint32_t timeoutMs) { return waitWhile(LOW, timeoutMs); }
 
+// Whether the panel really has power. Pulled each way, the pin follows a rail
+// that is on (11) or off (00); 01 would mean that the resistor is not there.
+void readRail(char (&said)[32], const char *after = "") {
+  pinMode(PIN_RAIL, INPUT_PULLDOWN);
+  delay(2);
+  int low = digitalRead(PIN_RAIL);
+  pinMode(PIN_RAIL, INPUT_PULLUP);
+  delay(2);
+  int high = digitalRead(PIN_RAIL);
+  pinMode(PIN_RAIL, INPUT);
+  snprintf(said, sizeof said, "%s (%d%d%s)", low ? "on" : high ? "unknown" : "off", low, high, after);
+}
+char railAsleep[32] = "", railDrawing[32] = "";
+
 // Where the last show() stopped, for whoever is watching the serial port.
 char report[96] = "not run";
 bool stopped(const char *step, uint32_t began) {
@@ -77,6 +95,7 @@ bool init() {
   delay(30);
   digitalWrite(PIN_RESET, HIGH);
   delay(300);
+  readRail(railDrawing);
   if (!waitReady(5000)) return false;
 
   command(LEFT, ANTM, {0x00, 0x0C, 0x0C, 0xD9, 0xDD, 0xDD, 0x15, 0x15, 0x55});
@@ -152,6 +171,21 @@ bool show(const uint8_t *pixels) {
 }
 
 const char *lastReport() { return report; }
+
+void noteSleep() {
+  // The pin is still held as it was while asleep, so this is what it was then.
+  char pin[16];
+  bool held = READ_PERI_REG(RTC_CNTL_DIG_PAD_HOLD_REG) & BIT(PIN_ENABLE - 21);
+  snprintf(pin, sizeof pin, ", switch %d%s", digitalRead(PIN_ENABLE), held ? " held" : "");
+  readRail(railAsleep, pin);
+}
+
+String powerReport() {
+  String said;
+  if (*railAsleep) said = String("asleep: ") + railAsleep + "; ";
+  if (*railDrawing) said += String("drawing: ") + railDrawing + "; ";
+  return said;
+}
 
 void probe(Print &out) {
   // BUSY read three ways tells a line nobody is driving from one held low.

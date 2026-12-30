@@ -854,6 +854,7 @@ bool sendReport(const char *event, bool goOnline) {
 }  // namespace
 
 void setup() {
+  if (esp_reset_reason() == ESP_RST_DEEPSLEEP) el133uf1::noteSleep();
   if (kept != KEPT || esp_reset_reason() == ESP_RST_POWERON) {
     watch = charge::Watch{};
     dueAt = drawnLevel = 0;
